@@ -30,7 +30,7 @@
 
 ## 二、当前状态（版本 / 发布 / 仓库）
 
-* **版本唯一来源 = launcher.py** **`GREEN_VERSION`**；`GREEN_VERSION_DATE` 由 `release_upload.py` 打包当天自动回写（禁止预写未来日期）。zip 名与发布均以此为准。当前版本 **v1.0.51**（缓存治理：pnpm store 保持 `runtime/pnpm-home/store`、清理按钮覆盖 npm/pnpm/pip；会话回退配色与命令面板压缩产物补丁修复）。
+* **版本唯一来源 = launcher.py** **`GREEN_VERSION`**；`GREEN_VERSION_DATE` 由 `release_upload.py` 打包当天自动回写（禁止预写未来日期）。zip 名与发布均以此为准。当前版本 **v1.0.52**（更新检查在镜像 dist-tag 滞后时用 npm 全量版本兜底；技能中心改为光标处插入、不再清空输入框）。
 
 * **形态**：tkinter 启动器 + 便携 Node/Python + 绿色 zip 分发 + 内置桌面壳 + 双通道自更新。
 
