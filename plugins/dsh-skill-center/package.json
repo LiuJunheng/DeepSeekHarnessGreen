@@ -1,6 +1,6 @@
 {
   "name": "dsh-skill-center",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "技能中心：左侧技能入口 + 官方/个人技能分组管理 + 聊天栏技能选择器（无构建步骤、零依赖）",
   "license": "Apache-2.0",
   "type": "module",

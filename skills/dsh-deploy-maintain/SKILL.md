@@ -384,8 +384,8 @@ ctx.on('system-prompt/assemble', async (assembly, _ctx, next) => {
 
 **跨插件插入输入框必须独立桥接（核心避坑）：**
 - **背景**：侧栏与文件浏览器都想"插入路径/内容到会话输入框"。最初侧栏读 file-browser 注入的全局变量（`window.__dshInputActions`）→ **两个插件互相依赖**；且用 `document.querySelector("[contenteditable='true']")` DOM 兜底会**命中页面第一个可编辑元素（文件查看器）而非会话输入框**，侧栏连续插入后落到查看器。
-- **正解（两个插件各自独立完成）**：每个插件在 `apply(ctx)` 里**自己**注册官方 `conversation.input.left` slot（`ctx.slots.inject("conversation.input.left", () => ctx.slots.register({name, id:"<插件>-bridge", order:1}, (ownerProps)=>{ ...存 inputActions/input 到模块级变量; return null }))`），渲染 null 不占 UI。组件渲染时把 `ownerProps.inputActions` / `ownerProps.input`（InputZone 契约快照）存入**模块级变量**，供菜单插值用。
-- **插入走三级降级**：①`inputActions.setDraft(current + sep + text)`（首选，稳定落在真实会话草稿）；②官方输入机 `actx.bail(actx, "slash/input-insert-text", {text, span})`（bail 拿 liveRev 避免 CAS 失败）；③DOM fallback（`textarea`/`[contenteditable]`，仅前两者都不可用，且**只作用于会话输入框**）。路径 B 从 `bridge.scope(sessionId)` 取 actx，不一定拿到官方通道，故 A 优先。
+- **正解（两个插件各自独立完成）**：每个插件在 `apply(ctx)` 里**自己**注册官方 `conversation.input.left` slot（`ctx.slots.inject("conversation.input.left", () => ctx.slots.register({name, id:"<插件>-bridge", order:1}, (ownerProps)=>{ ...存 inputActions/useInput 到模块级变量; return null }))`），渲染 null 不占 UI。**该 slot 的标准 props 只有 `inputActions` 和 `useInput(selector)`，没有 `input`**：`useInput(s => s)` 才是 `InputState` 快照（含 `draft` / `draftRev`），读 `ownerProps.input.draft` 恒为 undefined。
+- **插入走三级降级**：①`inputActions.captureInsertion()` 打开菜单前记录光标位置，点选时 `inputActions.insertText(text, span)` 在光标处插入——**首选**，不覆盖输入框已有内容（span 的 `draftRev` 过期会返回 false）；②`inputActions.setDraft(draft + sep + text)`（旧版 dsh 无 insertText 时兜底，`draft` 必须取自 `useInput(s => s).draft`，否则会清空用户已输入内容）；③官方输入机 `actx.bail(actx, "slash/input-insert-text", {text, span})`（bail 拿 liveRev 避免 CAS 失败）或 DOM fallback（`textarea`/`[contenteditable]`，仅前两者都不可用，且**只作用于会话输入框**）。路径 B 从 `bridge.scope(sessionId)` 取 actx，不一定拿到官方通道，故 A/B 优先。
 - **关键**：官方 `conversation.input.left` 是**每个插件可独立捕获**的通道，别依赖对方注入的全局；两个插件各自持有模块变量，互不依赖、互不干扰。
 - **现状（2026-09-28 起）**：`dsh-sidebar-extend` 并入官方右栏后只用官方 @ 引用（`slash/input-insert-reference`），本节的 `setDraft` 桥接与 DOM fallback 只对 `dsh-file-browser` 生效；侧栏侧的 `insertIntoInput` / DOM 兜底已删除。
 
@@ -553,7 +553,7 @@ ctx.effect(() => ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.regi
 |---|---|
 | `sidebar.panellist` | 左侧面板行：`{id, order, label:()=>string}`，组件给 glyph；点击由 shell 负责选中面板 |
 | `main` | keyed 中央面板：`{key: 与 panellist 相同的 id}`，组件即页面（离开面板时卸载） |
-| `conversation.input.left` | 输入框工具行左侧（list）：ownerProps 提供 `inputActions.setDraft(text)` 与 `input.draft/draftRev`；插入 `/name ` 文本即等价于用户手打（`/` 引用是纯文本 + lexicon 高亮） |
+| `conversation.input.left` | 输入框工具行左侧（list）：ownerProps 提供 `inputActions`（`captureInsertion` / `insertText` / `setDraft` 等）与 `useInput` 选择器钩子（取 `InputState.draft/draftRev`），**没有 `input` 字段**；插入 `/name ` 首选 `insertText(text, captureInsertion())` 落在光标处且保留原内容（`/` 引用是纯文本 + lexicon 高亮） |
 
 样式遵循宿主主题 token（`--dsw-alias-*`），不要 import `@deepseek-ai/dsh-client-*`（会随版本漂移、抛错会空白整个 slot）。插件里请自绘控件并复制宿主样式。
 

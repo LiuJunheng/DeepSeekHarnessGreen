@@ -8,7 +8,7 @@
 |---|---|
 | 左侧栏「技能」入口 | 打开中央「技能中心」页面 |
 | 技能中心页 | 分组展示 **官方技能（只读，bundled/runtime/preset 层）**、**我的技能（可管理）**、**其他来源（project/custom/agents，只读）**、**已停用**；支持搜索、预览 `SKILL.md`、新建、从 **ZIP 压缩包**导入（可含多个技能；也可粘贴本地文件夹 / `.md` 路径）、编辑保存、停用/启用、删除（进回收站）、在文件管理器中打开目录 |
-| 聊天输入框「技能」按钮 | 弹出可搜索的技能选择器（只列用户可调用技能）；点选后向草稿插入 `/name `，发送后走原生显式调用链路（出现 Instructions 卡片），无需手动输入 `/` |
+| 聊天输入框「技能」按钮 | 弹出可搜索的技能选择器（只列用户可调用技能）；点选后在输入框光标处插入 `/name `（保留已有内容，不清空草稿），发送后走原生显式调用链路（出现 Instructions 卡片），无需手动输入 `/` |
 
 个人技能与官方技能**物理隔离**：
 
@@ -88,6 +88,7 @@
 8. **不要假设客户端有系统目录选择对话框** — DSH 0.2.1-rc.3 没有 `uiWorkspace/pickDirectory`；`<input webkitdirectory>` 在桌面 WebView2 里选目录后 `FileList` 为空。文件导入用 ZIP 上传 / 拖拽 / 粘贴路径。
 9. **测试方式可复用**：宿主端用假 `ctx`（收集 `webServer.register` 的 handler、`skills` 打桩、`ctx.effect` 立即执行）；客户端用假 React（`useEffect` 不执行）+ 假 `document`，逐组件渲染并断言关键文案。
 10. **列表的 scope**：页面无会话时只列全局层；输入框选择器用 session 作用域，能列出 agent preset 层。`sessionId` 从 `ctx.sessions.list.getSnapshot().current` 取。
+11. **`conversation.input.left` 的标准 props 只有 `useInput` / `inputActions`，没有 `input`**：直接读 `ownerProps.input.draft` 永远是空串，再用 `inputActions.setDraft('...')` 写入，就会把用户已输入的内容整体覆盖清空。正确做法是打开弹层前 `inputActions.captureInsertion()` 记下光标位置，点选时 `inputActions.insertText(text, span)` 在光标处插入（官方 pick-time span 语义，span 过期返回 false）；`setDraft` 只作为旧版 dsh 的兜底，且草稿文本必须来自 `useInput(selector)` 的返回值。
 
 ## 使用
 
@@ -132,6 +133,7 @@ runtime\node\node-v24.22.1-win-x64\node.exe workspace\research\skill-center-clie
 
 ## 版本
 
+- `0.2.4`：修复输入框「技能」按钮插入时清空已有内容——改为打开弹层前记录光标位置（`captureInsertion`），点选时用 `insertText` 原位插入；草稿改从 `useInput` 读取（slot 不提供 `input`），`setDraft` 仅作旧版兜底。
 - `0.2.3`：移除「选择文件夹」（DSH 无目录选择服务、webkitdirectory 在 WebView2 不可靠），改为 ZIP 上传 / 拖拽 ZIP / 粘贴本地路径。
 - `0.2.2`：修复「选择文件夹」点击无反应（改用 webkitdirectory 上传）；拖拽改为 document 级并支持文件夹；页面常驻拖拽提示。
 - `0.2.1`：修复 TRAE/WorkBuddy ZIP 的显式目录条目被误判为非法路径；新增拖拽 ZIP 导入；官方技能无 `valid` 字段时不再误显示「格式有误」。

@@ -1006,11 +1006,23 @@ window.__ModuleLoader__.load({
             var rootRef = react.useRef(null);
             var ownerRef = react.useRef(null);
             ownerRef.current = ownerProps || null;
+            // 打开弹层前捕获的输入框光标位置 (captureInsertion 返回值),
+            // 插入技能时优先在光标处插入, 而不是整体替换草稿。
+            var insertionRef = react.useRef(null);
 
             var inputActions = ownerProps && ownerProps.inputActions;
-            var input = ownerProps && ownerProps.input;
-            var draft = input && typeof input.draft === 'string' ? input.draft : '';
-            var canInsert = !!(inputActions && typeof inputActions.setDraft === 'function');
+            // dsh 的 session 级 slot 标准 props 只提供 useInput(选择器) 与 inputActions,
+            // 并没有 props.input; 旧实现直接读 ownerProps.input 恒为 undefined,
+            // 草稿被当成空串, setDraft 时会清空输入框已有内容 (本次修复的根因)。
+            var selectInputState = function (state) { return state; };
+            var fallbackUseInput = function () { return null; };
+            var useInputHook = (ownerProps && ownerProps.useInput) || fallbackUseInput;
+            var liveInput = useInputHook(selectInputState)
+                || (ownerProps && ownerProps.input)
+                || null;
+            var draft = liveInput && typeof liveInput.draft === 'string' ? liveInput.draft : '';
+            var canInsert = !!(inputActions && (typeof inputActions.insertText === 'function'
+                || typeof inputActions.setDraft === 'function'));
 
             function currentSessionId() {
                 try {
@@ -1049,15 +1061,56 @@ window.__ModuleLoader__.load({
                 };
             }, [open]);
 
+            // 记录输入框当前光标位置与草稿版本 (官方 pick-time span 语义)。
+            // 只读取, 不修改任何内容; 旧版 dsh 没有该接口时忽略, 插入走整体追加兜底。
+            function captureSelection() {
+                var latest = ownerRef.current || {};
+                var actions = latest.inputActions;
+                insertionRef.current = null;
+                if (!actions || typeof actions.captureInsertion !== 'function') return;
+                try {
+                    insertionRef.current = actions.captureInsertion();
+                } catch (error) {
+                    insertionRef.current = null;
+                }
+            }
+
             function insert(skillName) {
                 var latest = ownerRef.current || {};
                 var actions = latest.inputActions;
-                var latestInput = latest.input;
-                var currentDraft = latestInput && typeof latestInput.draft === 'string' ? latestInput.draft : '';
-                if (!actions || typeof actions.setDraft !== 'function') { setInsertError(t('picker.noInput')); return; }
-                var sep = currentDraft && !/\s$/.test(currentDraft) ? ' ' : '';
+                if (!actions || (typeof actions.insertText !== 'function'
+                        && typeof actions.setDraft !== 'function')) {
+                    setInsertError(t('picker.noInput'));
+                    return;
+                }
+                var token = '/' + skillName + ' ';
+                // 首选: 官方 insertText + captureInsertion —— 只在打开弹层时的光标处插入,
+                // 输入框里已有的内容原样保留 (修复"插入技能会清空输入框")。
+                if (typeof actions.insertText === 'function' && insertionRef.current) {
+                    var span = insertionRef.current;
+                    // span 是编辑器坐标, draft 是投影文本; 含引用 chip 时可能错位,
+                    // 这里只用它判断光标前是否已有内容, 最多影响是否补一个前导空格。
+                    var textBeforeCaret = draft.slice(0, span.start);
+                    var leadingSpace = textBeforeCaret && !/\s$/.test(textBeforeCaret) ? ' ' : '';
+                    try {
+                        if (actions.insertText(leadingSpace + token, span)) {
+                            setInsertError('');
+                            setOpen(false);
+                            return;
+                        }
+                    } catch (error) {
+                        setInsertError((error && error.message) || String(error));
+                        return;
+                    }
+                    // 返回 false: 弹层打开后草稿被改动过 (draftRev 已失效), 走下面的追加兜底
+                }
+                if (typeof actions.setDraft !== 'function') {
+                    setInsertError(t('picker.noInput'));
+                    return;
+                }
+                var sep = draft && !/\s$/.test(draft) ? ' ' : '';
                 try {
-                    actions.setDraft(currentDraft + sep + '/' + skillName + ' ');
+                    actions.setDraft(draft + sep + token);
                     setInsertError('');
                     setOpen(false);
                 } catch (error) {
@@ -1143,7 +1196,13 @@ window.__ModuleLoader__.load({
                     key: 'b', type: 'button',
                     className: 'dsc-picker-btn' + (open ? ' dsc-picker-btn-on' : ''),
                     title: t('picker.title'),
-                    onClick: function () { setOpen(!open); setInsertError(''); },
+                    onClick: function () {
+                        // 打开前先记录光标位置, 之后点技能条目就插到该位置;
+                        // 关闭弹层时不需要重新捕获。
+                        if (!open) captureSelection();
+                        setOpen(!open);
+                        setInsertError('');
+                    },
                 }, [
                     h(IconSkill, { key: 'i', size: 13 }),
                     h('span', { key: 't' }, t('picker.button')),
