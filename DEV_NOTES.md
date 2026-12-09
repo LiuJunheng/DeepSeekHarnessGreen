@@ -574,6 +574,8 @@
 
      * 标记当前已安装版本，让用户清楚自己在哪
 
+* **镜像源 dist-tags 滞后 + GitHub 拉取失败 = 更新检查"看不见新版本"（2026-12-09 实测）**：npmmirror 的 `dist-tags.next` 会滞后（实测 `latest` = `next` = 已装的 `0.2.2-rc.5`，而同一份 registry 的 `time` 里已有 `0.2.3-alpha.4`），此时若 `GitHub Releases` 又因网络 `IncompleteRead` 整体失败，候选去重后只剩 latest 一条，界面看起来"只有当前稳定版"。**修复**：`on_check_update()` 在 dist-tags 与 GitHub 之后增加第三路兜底——用 `dsh_npm_versions()` 的全量版本补齐"比现有候选都新"的版本（通道按版本号是否带 `-` 预发布后缀判定为 prerelease/stable，`installable=True`，tag 显示「npm 已发布版本 (dist-tag 滞后兜底)」）。**约束**：这条兜底只能补"更新的版本"，否则会把几十个历史版本全塞进列表；`latest/next` 都正常时它不会补充任何条目。
+
 * **Gitee 创建 Release 的 `target_commitish` 必须传分支名/commit sha，不能传尚不存在的 tag 名**：release_upload.py 的 `gitee_create_release` 原逻辑 `target_commitish=tag`，首次发新 tag 时 Gitee 自动打 tag 报 `创建标签失败：<tag>`（HTTP 400）——因为该 tag 在远端分支上还不存在，无法作为 commit 目标。改为 `target_commitish="master"` 让 Gitee 从 master 最新提交自动建 tag。**教训**：Gitee 的 tag 引用不像 GitHub 自动创建，发布新 tag 前要么先手动 push tag（`git push <url> vX.Y.Z`），要么 target 指向存在的分支。
 
 * **GitHub API 创建 Release 默认是 draft（草稿）**：release_upload.py 用 `POST /releases` 时若无 `make_latest`/`draft=false`，创建的 release 是草稿态（`draft=True`）→ `GET /releases/tags/<tag>` 查不到（404）、用户也看不到，但 asset 已上传。**必须再 PATCH `draft=false` 才正式发布**。同时 GitHub 创建 release 时若 tag 不存在会自动建 tag（指向 target_commitish 对应 commit），与 Gitee 行为不同。

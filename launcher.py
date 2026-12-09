@@ -9333,6 +9333,34 @@ def run_gui():
                         add_candidate(version, channel, source_label,
                                       installable, published,
                                       item["body"], item["tag_name"])
+                # 3) npm 全量版本兜底 (2026-12-09): 镜像源的 dist-tags 经常滞后
+                #    (实测 npmmirror 的 next 仍指向旧的 0.2.2-rc.5, 而 npm 上已发布
+                #    0.2.3-alpha.4), GitHub Releases 又可能整体拉取失败 (IncompleteRead)。
+                #    两条通道都覆盖不到时, 用户看到的只有当前稳定版, 误以为"没有新版本"。
+                #    这里用 npm 已发布版本列表补齐: 只补比现有候选都新的版本,
+                #    不会把几十个历史版本全塞进列表; 通道按版本号是否带预发布后缀判断。
+                if npm_versions and candidates:
+                    known_max_tuple = None
+                    for candidate in candidates:
+                        candidate_tuple = app._green_version_tuple(candidate["version"])
+                        if known_max_tuple is None or candidate_tuple > known_max_tuple:
+                            known_max_tuple = candidate_tuple
+                    newer_versions = []
+                    for version_key in npm_versions.keys():
+                        version_tuple = app._green_version_tuple(version_key)
+                        if known_max_tuple is not None and version_tuple <= known_max_tuple:
+                            continue
+                        newer_versions.append((version_tuple, version_key))
+                    # 版本从新到旧补入 (排序在下面统一再做一次, 这里保证稳定顺序)
+                    newer_versions.sort(reverse=True)
+                    for _version_tuple, version_key in newer_versions:
+                        channel = ("prerelease" if "-" in version_key else "stable")
+                        seen_count_before = len(seen)
+                        add_candidate(version_key, channel,
+                                      i18n.t('check_update.npm_published'), True,
+                                      npm_versions.get(version_key, ""))
+                        if len(seen) > seen_count_before:
+                            app.log("npm 版本列表补充候选: %s (dist-tag 滞后)" % version_key)
 
                 # 排序: 先按通道 (stable → prerelease → history), 通道内按版本从新到旧
                 channel_order = {"stable": 0, "prerelease": 1, "history": 2}

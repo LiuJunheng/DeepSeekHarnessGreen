@@ -95,7 +95,8 @@ updated: "2026-10-24"
 ### 3.1 检查更新（备份优先 / 双数据源动态检测）
 
 - **"装了就永远最新"是错觉**：`prepare_dsh()` 只缺失时安装；同步更新的唯一途径是强制重装。
-- **候选收集双数据源**：`dsh_github_releases()`（分页拉全部 tag，`_dsh_tag_to_version()` 兼容 `dsh-v`/`v`/裸版本号）+ `dsh_npm_versions()`（npm 全量版本判断某 tag 是否可安装）。npm dist-tags 的 latest/next 也作为候选来源。
+- **候选收集三数据源**：`dsh_github_releases()`（分页拉全部 tag，`_dsh_tag_to_version()` 兼容 `dsh-v`/`v`/裸版本号）+ `dsh_npm_versions()`（npm 全量版本判断某 tag 是否可安装）+ npm dist-tags 的 latest/next。
+- **dist-tag 滞后兜底（2026-12-09）**：镜像源的 `dist-tags.next` 会滞后（实测 npmmirror 的 `latest`=`next`=`0.2.2-rc.5`，而 `time` 里已有 `0.2.3-alpha.4`），若 GitHub Releases 又整体失败（`IncompleteRead`），候选会只剩当前稳定版。`on_check_update()` 因此在 dist-tags / GitHub 之后用 `dsh_npm_versions()` 全量版本补"比现有候选都新"的版本（带 `-` 判为 prerelease，`installable=True`）；只补更新的，不能把历史版本全塞进列表。
 - **不过滤新旧**：旧版有 `_green_version_greater()` 过滤"只保留比当前新的"——反模式，用户可能想降级/切通道/锁旧版。**正确做法**：只去重不过滤，按钮文案「安装选中版本」（可能是降级或切通道），不是「确认升级」。
 - **版本比较（semver 正确实现）**：`_green_version_tuple()` 返回五元组 `(major, minor, patch, pre_rank, pre_number)`，pre_rank 映射 alpha=0, beta=1, rc=2, 无标记(正式版)=3。**不能**用 `re.split(r"[^\d]+", ...)` 纯拆数字——`alpha.5→(0,1,2,5)` vs `rc.1→(0,1,2,1)` 会误判 rc.1 < alpha.5。
 - **npm dist-tag 两条独立通道**：latest（稳定正式版）和 next（预发布/rc/alpha）不应该混在一起比"谁更新"。GUI 按通道分组展示：① stable（npm latest）→ ② prerelease（npm next + GitHub prerelease）→ ③ history（GitHub 正式历史版），每通道内从新到旧。当前版本绿色 + "(当前)" 高亮。

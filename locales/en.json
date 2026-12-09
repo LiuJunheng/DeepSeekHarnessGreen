@@ -173,6 +173,7 @@
     "verify_close": "Close the version selector first before opening Plugin Manager.",
     "npm_latest": "npm dist-tag: latest (stable)",
     "npm_next": "npm dist-tag: next (prerelease)",
+    "npm_published": "npm published version (dist-tag lag fallback)",
     "github_release": "GitHub release",
     "github_prerelease": "GitHub release (prerelease)",
     "fetch_fail_title": "Check for Updates",

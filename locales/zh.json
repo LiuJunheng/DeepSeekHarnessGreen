@@ -173,6 +173,7 @@
     "verify_close": "请先关闭版本选择窗口再打开插件管理。",
     "npm_latest": "npm dist-tag: latest (稳定正式)",
     "npm_next": "npm dist-tag: next (预发布通道)",
+    "npm_published": "npm 已发布版本 (dist-tag 滞后兜底)",
     "github_release": "GitHub release",
     "github_prerelease": "GitHub release (预发布)",
     "fetch_fail_title": "检查更新",
