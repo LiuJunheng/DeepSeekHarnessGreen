@@ -79,6 +79,132 @@ window.__ModuleLoader__.load({
 			return relSegments(from, to); // UNC / 相对形态
 		}
 
+		// ---- 官方 @ 引用插入 (客户端 API) ----
+		// DSH 0.3.x 官方路径 (与 ui-reference 的文件右键菜单完全一致):
+		//   sessions.binding(id) -> conversation.input.for(actx).addReferences([reference])
+		// 旧版兜底: sessions.scope(id) + actx.bail("slash/input-insert-reference")。
+		// 注意: 0.3.x 已移除 sessions.resolveAgentScope, 只调它会拿到 undefined。
+		/** 读服务: 优先 ctx.get(name) (不依赖 inject), 再退回属性访问。 */
+		function getClientService(ctx, name) {
+			try {
+				if (ctx && typeof ctx.get === "function") {
+					const service = ctx.get(name);
+					if (service) return service;
+				}
+			} catch (e) { /* 继续尝试属性访问 */ }
+			try { return (ctx && ctx[name]) || null; } catch (e) { return null; }
+		}
+
+		/** 取会话绑定: binding(id) → retainAgentScope(id) 临时物化 → scope(id) 旧版回退。
+		 *  @returns {{ binding: object|null, retained: object|null }} retained 用完必须 release。 */
+		function resolveSessionBinding(sessions, sessionId) {
+			if (!sessions || !sessionId) return { binding: null, retained: null };
+			try {
+				if (typeof sessions.binding === "function") {
+					const existing = sessions.binding(sessionId);
+					if (existing) return { binding: existing, retained: null };
+				}
+			} catch (e) { /* 继续尝试物化 */ }
+			try {
+				if (typeof sessions.retainAgentScope === "function") {
+					const retained = sessions.retainAgentScope(sessionId);
+					if (retained && retained.binding) return { binding: retained.binding, retained: retained };
+				}
+			} catch (e) { /* 返回空 */ }
+			try {
+				if (typeof sessions.scope === "function") {
+					const actx = sessions.scope(sessionId);
+					if (actx) return { binding: { sessionId: sessionId, ctx: actx }, retained: null };
+				}
+			} catch (e) { /* 忽略 */ }
+			return { binding: null, retained: null };
+		}
+
+		/** 当前激活会话 id。
+		 *  0.3.x: 会话列表快照已没有 current 字段, 当前选择在 uiSession.current (BindingSource) 上;
+		 *  旧版: sessions.list 快照的 current / sessionId。两者都取不到返回空串。 */
+		function getCurrentSessionId(ctx) {
+			try {
+				const uiSession = getClientService(ctx, "uiSession");
+				const currentBinding = uiSession && uiSession.current ? uiSession.current.value : null;
+				if (currentBinding && currentBinding.key) return currentBinding.key;
+			} catch (e) { /* 继续旧版取法 */ }
+			try {
+				const sessions = getClientService(ctx, "sessions");
+				const snapshot = sessions && sessions.list && typeof sessions.list.getSnapshot === "function"
+					? sessions.list.getSnapshot()
+					: null;
+				return (snapshot && (snapshot.current || snapshot.sessionId)) || "";
+			} catch (e) { return ""; }
+		}
+
+		/** 用官方客户端 API 插入引用 chip; null=成功, 其它=错误信息。 */
+		function insertReferenceByOfficialApi(ctx, sessionId, reference, readDraftState) {
+			const sessions = getClientService(ctx, "sessions");
+			const conversation = getClientService(ctx, "conversation");
+			const resolved = resolveSessionBinding(sessions, sessionId);
+			const binding = resolved.binding;
+			try {
+				if (!binding || !binding.ctx) {
+					console.warn("[file-browser] official @ insert: no session binding", {
+						sessionId: sessionId,
+						hasSessionsService: !!sessions,
+						hasRetainAgentScope: !!(sessions && typeof sessions.retainAgentScope === "function"),
+					});
+					return "Cannot get session scope";
+				}
+				let input = null;
+				try {
+					if (conversation && conversation.input && typeof conversation.input.for === "function") {
+						input = conversation.input.for(binding.ctx);
+					}
+				} catch (e) { input = null; }
+				if (!input) {
+					try {
+						const scopedConversation = typeof binding.ctx.get === "function" ? binding.ctx.get("conversation") : null;
+						if (scopedConversation && scopedConversation.input) {
+							input = typeof scopedConversation.input.for === "function"
+								? scopedConversation.input.for(binding.ctx)
+								: scopedConversation.input;
+						}
+					} catch (e) { input = null; }
+				}
+				if (input && typeof input.addReferences === "function") {
+					if (typeof input.canInsertReferences === "function" && input.canInsertReferences() === false) {
+						return "Draft busy, official @ insert unavailable now";
+					}
+					let insertedByReferences = false;
+					try {
+						insertedByReferences = input.addReferences([reference]) === true;
+					} catch (e) { insertedByReferences = false; }
+					if (insertedByReferences) {
+						try { if (typeof input.focus === "function") input.focus(); } catch (e) { /* 忽略 */ }
+						return null;
+					}
+				}
+				// 旧版兜底: 官方事件 bail (span 需要草稿长度与版本号)
+				if (typeof binding.ctx.bail === "function") {
+					const draftState = (typeof readDraftState === "function") ? readDraftState() : null;
+					const draft = (draftState && typeof draftState.draft === "string") ? draftState.draft : "";
+					const draftRevision = (draftState && typeof draftState.draftRev === "number") ? draftState.draftRev : 0;
+					const caret = draft.length;
+					let inserted = false;
+					try {
+						inserted = binding.ctx.bail(binding.ctx, "slash/input-insert-reference", {
+							reference: reference,
+							span: { start: caret, end: caret, draftRev: draftRevision },
+						}) === true;
+					} catch (e) { inserted = false; }
+					if (inserted) return null;
+				}
+				return "Insert failed: " + (reference && reference.ref ? reference.ref : "");
+			} finally {
+				try {
+					if (resolved.retained && typeof resolved.retained.release === "function") resolved.retained.release();
+				} catch (e) { /* 忽略 */ }
+			}
+		}
+
 		// ---- 通用工具 ----
 		function fmtSize(n) {
 			if (typeof n !== "number" || !isFinite(n)) return "";
@@ -601,94 +727,66 @@ window.__ModuleLoader__.load({
 			}
 
 // ---- 官方 @ 引用插入 (衔接官方 @+文件 机制) ----
-			// 把所选文件以"官方引用"形式插入输入框: 1) 换算成相对会话工作目录 (header.cwd)
-			// 的 @"rel/path" mention; 2) 经 standard-kit 的 provideInfo 拿当前输入机状态
-			// (draft/draftRev) 与 inputActions; 3) 向当前会话作用域派发官方事件
-			// slash/input-insert-reference —— 与官方 @ 菜单 onPick → InputTriggerController
-			// .execute 完全同一事件/结构, 由官方输入机 mint occurrence: 草稿里是 @label
-			// chip, 提交时经 reference source 的 codec 序列化为 mention 文本发给模型。
+			// 把所选文件以"官方引用"形式插入输入框: 1) 换算成相对会话工作目录的
+			// @"rel/path" mention; 2) 走官方会话绑定 (sessions.binding) 拿到输入机;
+			// 3) 调 addReferences 生成结构化 chip (与官方文件右键菜单同一 API)。
+			// 旧版官方没有 addReferences 时退化为 bail 事件; 都失败才用 DOM 兜底插入纯文本。
 			// 仅支持文件 (目录的官方 pick 会留开引号续补全, 不适合一键插入)。
 			async function insertOfficialReference(menuEntry) {
-			    try {
-			                    const sessionId = typeof props.sessionId === "string" ? props.sessionId : "";
-			                    let root = "";
-			                    try {
-			                        const res = await fetch(BASE + "/home?sessionId=" + encodeURIComponent(sessionId), {
-			                            headers: { [GUARD_HEADER]: "1" },
-			                        });
-			                        const payload = await res.json().catch(() => null);
-			                        root = payload && typeof payload.root === "string" ? payload.root : "";
-			                    } catch (e) { /* below */ }
-			                    if (!root) { showNotice("Cannot get session cwd, official @ unavailable"); return; }
-			                    const rel = relativePosix(root, menuEntry.path);
-			                    if (rel === null || rel === "" || rel === ".." || rel.startsWith("../")) {
-			                        showNotice("File outside session cwd, official @ only supports relative path");
-			                        return;
-			                    }
-			                    // DSH 0.1.2-rc.1: sessions.scope(sessionId) -> actx,
-			                    // actx.bail(actx, "slash/input-insert-reference") -> official chip
-			                    let actx = null;
-			                    try { actx = props && props.bridge && typeof props.bridge.scope === "function" ? props.bridge.scope(sessionId) : null; } catch (e) { actx = null; }
-			                    			                    if (!actx) { showNotice("Cannot get session scope"); return; }
-			                    const inputState = (typeof window !== "undefined") ? window.__dshInputState : null;
-			                    const draft = (inputState && typeof inputState.draft === "string") ? inputState.draft : "";
-			                    const draftRev = (inputState && typeof inputState.draftRev === "number") ? inputState.draftRev : 0;
-			                    const caret = draft.length;
-			                    const reference = {
-			                        source: "reference",
-			                        ref: "@" + rel,
-			                        label: (menuEntry.path.split(/[\\/]/).pop()) || rel,
-			                        appearance: "file",
-			                        clipboardText: "@" + rel,
-			                    };
-			                    // 从 DSH shell 拿最新 rev 避免 CAS 失败
-			                    let effectiveDraftRev = draftRev;
-			                    try {
-			                        let conversationService = null;
-        try { conversationService = actx && typeof actx.get === "function" ? actx.get("conversation") : null; } catch(e) {}
-			                        const sessionIdentifier = (actx.session && actx.session.id) || sessionId || null;
-			                        if (conversationService && sessionIdentifier && (conversationService.input && typeof conversationService.input.shell === "function")) {
-			                            const shellInstance = conversationService && conversationService.input && conversationService.input.shell ? conversationService.input.shell(sessionIdentifier) : null;
-			                            if (shellInstance) {
-			                                const liveRev = shellInstance.rev;
-			                                if (typeof liveRev === "number" && liveRev !== draftRev) {
-			                                    console.log("[file-browser path2] draftRev:", draftRev, "→ liveRev:", liveRev);
-			                                    effectiveDraftRev = liveRev;
-			                                }
-			                            }
-			                        }
-			                    } catch (revErr) { console.warn("[file-browser path2] rev error:", revErr); }
-			                    const span = { start: caret, end: caret, draftRev: effectiveDraftRev };
-			                    // 先尝试 DSH 官方 bail API (chip 插入)
-			                    let ok = false;
-			                    try { ok = actx.bail(actx, "slash/input-insert-reference", { reference, span }) === true; } catch (e) { ok = false; }
-			                    if (ok) {
-			                        showNotice("Inserted official chip: @" + rel);
-			                    } else {
-			                        // Fallback: 直接 DOM 操作往输入框插文本
-			                        try {
-			                            const editor = (typeof document !== "undefined") ? document.querySelector('[contenteditable="true"]') : null;
-			                            if (editor) {
-			                                editor.focus();
-			                                const inserted = document.execCommand("insertText", false, "@" + rel + " ");
-			                                if (inserted) {
-			                                    showNotice(_dsht("plugin.file_browser.insert_success", "已插入文本: @{{rel}}").replace("{{rel}}", rel));
-			                                } else {
-			                                    showNotice(_dsht("plugin.file_browser.insert_manual", "请手动输入: @{{rel}}").replace("{{rel}}", rel));
-			                                }
-			                            } else {
-			                                showNotice(_dsht("plugin.file_browser.insert_manual", "请手动输入: @{{rel}}").replace("{{rel}}", rel));
-			                            }
-			                        } catch (domErr) {
-			                            showNotice(_dsht("plugin.file_browser.insert_manual", "请手动输入: @{{rel}}").replace("{{rel}}", rel));
-			                        }
-			                    }
-			                    setMenu(null);
-			    } catch (e) {
-			        console.error("[file-browser] insertOfficialReference error:", e);
-			        try { showNotice(_dsht("plugin.file_browser.err_insert", "插入报错: ") + (e && e.message || e)); } catch (_) {}
-			    }
-        }
+				try {
+					const sessionId = typeof props.sessionId === "string" ? props.sessionId : "";
+					let root = "";
+					try {
+						const response = await fetch(BASE + "/home?sessionId=" + encodeURIComponent(sessionId), {
+							headers: { [GUARD_HEADER]: "1" },
+						});
+						const payload = await response.json().catch(() => null);
+						root = payload && typeof payload.root === "string" ? payload.root : "";
+					} catch (e) { /* 下面统一提示 */ }
+					if (!root) { showNotice("Cannot get session cwd, official @ unavailable"); return; }
+					const rel = relativePosix(root, menuEntry.path);
+					if (rel === null || rel === "" || rel === ".." || rel.startsWith("../")) {
+						showNotice("File outside session cwd, official @ only supports relative path");
+						return;
+					}
+					const reference = {
+						source: "reference",
+						ref: "@" + rel,
+						label: (menuEntry.path.split(/[\\/]/).pop()) || rel,
+						appearance: "file",
+						clipboardText: "@" + rel,
+					};
+					const bridge = props && props.bridge;
+					const officialError = bridge && typeof bridge.insertReference === "function"
+						? bridge.insertReference(sessionId, reference)
+						: "Cannot get session scope";
+					if (officialError === null) {
+						showNotice("Inserted official chip: @" + rel);
+					} else {
+						// Fallback: 直接 DOM 操作往输入框插文本
+						try {
+							const editor = (typeof document !== "undefined") ? document.querySelector('[contenteditable="true"]') : null;
+							if (editor) {
+								editor.focus();
+								const inserted = document.execCommand("insertText", false, "@" + rel + " ");
+								if (inserted) {
+									showNotice(_dsht("plugin.file_browser.insert_success", "已插入文本: @{{rel}}").replace("{{rel}}", rel));
+								} else {
+									showNotice(_dsht("plugin.file_browser.insert_manual", "请手动输入: @{{rel}}").replace("{{rel}}", rel));
+								}
+							} else {
+								showNotice(_dsht("plugin.file_browser.insert_manual", "请手动输入: @{{rel}}").replace("{{rel}}", rel));
+							}
+						} catch (domErr) {
+							showNotice(_dsht("plugin.file_browser.insert_manual", "请手动输入: @{{rel}}").replace("{{rel}}", rel));
+						}
+					}
+					setMenu(null);
+				} catch (e) {
+					console.error("[file-browser] insertOfficialReference error:", e);
+					try { showNotice(_dsht("plugin.file_browser.err_insert", "插入报错: ") + (e && e.message || e)); } catch (_) {}
+				}
+			}
 
 			function buildMenuItems(menuEntry) {
 				const isDir = menuEntry.type === "directory";
@@ -1155,33 +1253,19 @@ window.__ModuleLoader__.load({
 				() => {
 					const isOpen = useOpen();
 					if (!isOpen) return null;
-					// 当前激活会话 id: 官方 sessions.list store 快照的字段是 current
-					// (不是 sessionId! 用错字段会恒为 null)。传给宿主端 /home, 让它优先
-					// 返回该会话的 header.cwd 作为文件浏览弹窗的默认路径。
-					let sessionId = "";
-					try {
-						const sessions = ctx && ctx.sessions;
-						const snapshot = sessions && sessions.list && typeof sessions.list.getSnapshot === "function"
-							? sessions.list.getSnapshot()
-							: null;
-						sessionId = (snapshot && (snapshot.current || snapshot.sessionId)) || "";
-					} catch (e) { /* 取不到就按无会话处理, 宿主端回退工作区根 */ }
-					// 官方 @ 引用插入需要的会话级通道 (尽量少暴露 ctx 本体):
-					//   provideInfo(id) -> standard-kit 提供包 { hooks: { input: 输入机状态 store }, props: { inputActions } }
-					//   scope(id)       -> 会话作用域 ctx (用于派发 slash/input-insert-reference)
+					// 当前激活会话 id: 0.3.x 从 uiSession.current 取, 旧版从会话列表快照取。
+					// 赋给宿主端 /home, 让它优先返回该会话的 header.cwd 作为弹窗默认路径。
+					const sessionId = getCurrentSessionId(ctx);
+					// 官方 @ 引用插入通道: insertReference 内部按当前官方版本选择
+					// addReferences (0.3.x) / bail 事件 (旧版), 都失败才由调用方做 DOM 兜底。
 					const bridge = {
-						provideInfo: (id) => {
-							try {
-								const sessions = ctx && ctx.sessions;
-								return sessions && typeof sessions.provideInfo === "function" ? sessions.provideInfo(id) : null;
-							} catch (e) { return null; }
-						},
-						scope: (id) => {
-							try {
-								const sessions = ctx && ctx.sessions;
-								return sessions && typeof sessions.resolveAgentScope === "function" ? sessions.resolveAgentScope(id) : (sessions && typeof sessions.scope === "function" ? sessions.scope(id) : null);
-							} catch (e) { return null; }
-						},
+						insertReference: (id, reference) => insertReferenceByOfficialApi(ctx, id, reference, () => {
+							const state = (typeof window !== "undefined") ? window.__dshInputState : null;
+							return {
+								draft: (state && typeof state.draft === "string") ? state.draft : "",
+								draftRev: (state && typeof state.draftRev === "number") ? state.draftRev : 0,
+							};
+						}),
 					};
 					return react.createElement(FileBrowser, { onClose: () => setOpen(false), sessionId, bridge });
 				},

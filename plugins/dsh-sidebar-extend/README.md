@@ -112,9 +112,15 @@ ctx.effect(() => ctx.sidebarRightTabs.register({
 - **多语言**：`ctx.locale.register("dsh-sidebar-extend", { zh, en })` + `ctx.locale.bind`；插槽注册带 `locale: "dsh-sidebar-extend"` 选项即可拿到 `t()`。**已删除自研 `__DSH_I18N__` 脚本桥**（原来从 `http://127.0.0.1:3081/__dsh_i18n_bridge.js` 注入）。
 - **样式**：只用官方主题 token，**不写 JS 主题监听**：`--dsw-alias-label-primary/secondary/tertiary`、`--dsw-alias-border-l3`、`--dsw-alias-interactive-bg-hover`、`--dsw-alias-bg-overlay`、`--dsw-alias-state-error/success/warn-primary`、`--dsw-specific-input-major`、`--dsw-radius-sm/md`、`--dsh-content-font-size-secondary`。
 
-### 官方输入机捕获（保留）
+### 官方 @ 引用插入（DSH 0.3.x 新接口）
 
-客户端注册一个渲染 `null` 的隐藏组件到官方 `conversation.input.left` 插槽（`ctx.slots.inject("conversation.input.left", ...)`），把 `ownerProps.inputActions` / `input`（InputZone 契约快照）存入模块级变量。右键「以官方 @ 引用插入」读其中的 `draft` / `draftRev`，经 `actx.bail(actx, "slash/input-insert-reference", { reference, span })` 派发给官方输入机 mint 成 chip（草稿显示 `@文件名`，发送时序列化为完整相对路径 mention）；派发失败仍有 DOM `execCommand` 兜底。
+右键「以官方 @ 引用插入」按当前官方版本自动选路：
+
+1. **0.3.x 首选**：`ctx.get("sessions").binding(sessionId)` 取会话绑定（未保留时用 `retainAgentScope(id)` 临时物化，用完 `release()`）→ `ctx.get("conversation").input.for(binding.ctx)` 拿会话输入机 → `input.addReferences([{ source:"reference", ref:"@相对路径", label, appearance:"file", clipboardText }])`，最后 `input.focus()`。与官方 `ui-reference` 的文件右键菜单是**完全同一调用**，插入的是结构化 chip。
+2. **旧版兜底**：`sessions.scope(id)` + `actx.bail(actx, "slash/input-insert-reference", { reference, span })`。
+3. **最后兜底**：DOM `execCommand("insertText")` 插入纯文本 mention。
+
+> 0.3.0 起 `sessions.resolveAgentScope` 已移除；`sessions.scope(id)` 只借"已保留"的作用域，未保留时返回 `undefined`（表现为「Cannot get session scope」）。另：客户端 `conversation.input.left` 插槽现在传空 props，不再有 `inputActions` / `input`，无需再依赖它们。
 
 ## 路由与安全一览
 

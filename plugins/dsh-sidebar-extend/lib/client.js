@@ -35,11 +35,13 @@ window.__ModuleLoader__.load({
 		const FILES_GUIDE_COMMAND_ID = "workspace.files"; // 官方「工作区文件」快捷键命令 id (仅用于指南卡展示)
 
 		// ---- 模块级桥接 ----
-		// 官方 @ 引用插入需要一个会话级通道 (sessions.provideInfo / resolveAgentScope),
-		// 原来由自建外壳从 ctx prop 构造; 现在 apply(ctx) 把 ctx 存到这里, 组件内再用它构造。
+		// 官方 @ 引用插入改用官方当前的客户端 API:
+		//   DSH 0.3.x: sessions.binding(id) -> conversation.input.for(actx).addReferences([...])
+		//   旧版 (0.1.x/0.2.x): sessions.scope(id) + actx.bail("slash/input-insert-reference")
+		// apply(ctx) 把根 ctx 存到这里, 组件在右键时用它解析服务。
 		let pluginContext = null;
 		// 官方输入机状态: 通过 conversation.input.left 插槽捕获 InputZone 契约快照,
-		// 供右键「以官方 @ 引用插入」读取 draft / draftRev。
+		// 仅旧版 bail 兜底路径需要 draft / draftRev (0.3.x 的 addReferences 自己管 span)。
 		let capturedInputActions = null;
 		let capturedInput = null;
 
@@ -187,33 +189,145 @@ window.__ModuleLoader__.load({
 			return relSegments(from, to); // UNC / 相对形态
 		}
 
+		/** 读一个客户端服务: 优先 cordis 的 ctx.get(name), 再退回属性访问。
+		 *  ctx.get 不依赖 inject 列表, 服务在不在都能安全判定 (拿不到返回 null)。 */
+		function getClientService(name) {
+			try {
+				if (pluginContext && typeof pluginContext.get === "function") {
+					const service = pluginContext.get(name);
+					if (service) return service;
+				}
+			} catch (error) { /* 继续尝试属性访问 */ }
+			try {
+				return (pluginContext && pluginContext[name]) || null;
+			} catch (error) { return null; }
+		}
+
+		/** 取会话绑定 (SessionBinding: { sessionId, ctx, session })。
+		 *  0.3.x 官方用法是 sessions.binding(id); 会话未被保留时 binding 返回 undefined,
+		 *  此时用 retainAgentScope(id) 临时物化一个作用域, 用完必须 release (由调用方负责)。
+		 *  旧版没有 binding 时退回 sessions.scope(id) 拿到的作用域 ctx。
+		 *  @returns {{ binding: object|null, retained: object|null }} */
+		function resolveSessionBinding(sessions, sessionId) {
+			if (!sessions || !sessionId) return { binding: null, retained: null };
+			try {
+				if (typeof sessions.binding === "function") {
+					const existing = sessions.binding(sessionId);
+					if (existing) return { binding: existing, retained: null };
+				}
+			} catch (error) { /* 继续尝试物化 */ }
+			try {
+				if (typeof sessions.retainAgentScope === "function") {
+					const retained = sessions.retainAgentScope(sessionId);
+					if (retained && retained.binding) return { binding: retained.binding, retained: retained };
+				}
+			} catch (error) { /* 返回空, 交给调用方提示 */ }
+			try {
+				if (typeof sessions.scope === "function") {
+					const actx = sessions.scope(sessionId);
+					if (actx) return { binding: { sessionId: sessionId, ctx: actx }, retained: null };
+				}
+			} catch (error) { /* 忽略 */ }
+			return { binding: null, retained: null };
+		}
+
 		/**
-		 * 以官方 @ 引用把文件插入当前会话输入框 (与官方 @ 菜单 onPick 完全同一管线):
-		 * 换算相对会话工作目录 (header.cwd, 即官方 @ 搜索的根) 的 mention → 经
-		 * standard-kit sessions.provideInfo 读输入机状态 (draft/draftRev) →
-		 * sessions.resolveAgentScope 取会话作用域, 派发官方事件
-		 * slash/input-insert-reference, 由官方输入机 mint 结构化 occurrence:
+		 * 用官方客户端 API 把一个引用 chip 插入当前会话输入框。
+		 *   首选 0.3.x: conversation.input.for(actx).addReferences([reference]) ——
+		 *     与官方文件右键菜单 (ui-reference/context-menu.ts) 完全同一调用；
+		 *   兜底旧版: actx.bail(actx, "slash/input-insert-reference", {reference, span})。
+		 * @param {string} sessionId - 目标会话 id。
+		 * @param {object} reference - { source, ref, label, appearance, clipboardText }。
+		 * @returns {string|null} null=成功; 否则为错误信息。
+		 */
+		function insertReferenceByOfficialApi(sessionId, reference) {
+			const sessions = getClientService("sessions");
+			const conversation = getClientService("conversation");
+			const resolved = resolveSessionBinding(sessions, sessionId);
+			const binding = resolved.binding;
+			try {
+				if (!binding || !binding.ctx) {
+					// 诊断线索: 下一版若再坏, 看这行就知道卡在服务/绑定/临时物化的哪一步
+					console.warn("[dsh-sidebar-extend] official @ insert: no session binding", {
+						sessionId: sessionId,
+						hasSessionsService: !!sessions,
+						hasRetainAgentScope: !!(sessions && typeof sessions.retainAgentScope === "function"),
+					});
+					return "Cannot get session scope";
+				}
+				let input = null;
+				// 0.3.x: 根 conversation 服务上的 SessionInputResolver
+				try {
+					if (conversation && conversation.input && typeof conversation.input.for === "function") {
+						input = conversation.input.for(binding.ctx);
+					}
+				} catch (error) { input = null; }
+				// 作用域里也有会话级 conversation 服务 (旧版/新版的第二种取法)
+				if (!input) {
+					try {
+						const scopedConversation = typeof binding.ctx.get === "function" ? binding.ctx.get("conversation") : null;
+						if (scopedConversation && scopedConversation.input) {
+							input = typeof scopedConversation.input.for === "function"
+								? scopedConversation.input.for(binding.ctx)
+								: scopedConversation.input;
+						}
+					} catch (error) { input = null; }
+				}
+				if (input && typeof input.addReferences === "function") {
+					// 提交中/草稿被占用时会拒绝插入, 先问一次, 给出可读原因
+					if (typeof input.canInsertReferences === "function" && input.canInsertReferences() === false) {
+						return "Draft busy, official @ insert unavailable now";
+					}
+					let insertedByReferences = false;
+					try {
+						insertedByReferences = input.addReferences([reference]) === true;
+					} catch (error) { insertedByReferences = false; }
+					if (insertedByReferences) {
+						try { if (typeof input.focus === "function") input.focus(); } catch (error) { /* 忽略 */ }
+						return null;
+					}
+				}
+				// 旧版兜底: 官方事件 bail (需要草稿长度与版本号做 span CAS)
+				if (typeof binding.ctx.bail === "function") {
+					const inputState = capturedInput || null;
+					const draft = (inputState && typeof inputState.draft === "string") ? inputState.draft : "";
+					const draftRevision = (inputState && typeof inputState.draftRev === "number") ? inputState.draftRev : 0;
+					const caret = draft.length;
+					let inserted = false;
+					try {
+						inserted = binding.ctx.bail(binding.ctx, "slash/input-insert-reference", {
+							reference: reference,
+							span: { start: caret, end: caret, draftRev: draftRevision },
+						}) === true;
+					} catch (error) { inserted = false; }
+					if (inserted) return null;
+				}
+				return "Insert failed: " + (reference && reference.ref ? reference.ref : "");
+			} finally {
+				// retainAgentScope 只是临时借一个作用域, 必须归还, 否则该会话的作用域无法回收
+				try {
+					if (resolved.retained && typeof resolved.retained.release === "function") resolved.retained.release();
+				} catch (error) { /* 忽略 */ }
+			}
+		}
+
+		/**
+		 * 以官方 @ 引用把文件插入当前会话输入框 (与官方 @ 菜单 onPick 同一管线):
+		 * 换算相对会话工作目录 (header.cwd, 即官方 @ 搜索的根) 的 mention →
+		 * 经官方会话绑定取输入机 → addReferences 生成结构化 occurrence:
 		 * 草稿显示 @文件名 chip, 发送时经 reference source codec 序列化为相对路径。
-		 * @param {object} bridge - { provideInfo(id), scope(id) } 会话级通道。
 		 * @param {string} sessionId - 当前 tab 所属会话 id。
 		 * @param {string} cwd - 会话工作目录 (官方 @ 引用的根)。
 		 * @param {string} entryPath - 文件的绝对路径。
 		 * @returns {Promise<string|null>} 错误信息 (null = 成功)。
 		 */
-		async function insertOfficialReference(bridge, sessionId, cwd, entryPath) {
+		async function insertOfficialReference(sessionId, cwd, entryPath) {
 			try {
 				if (!cwd) return "No session cwd, official @ unavailable";
 				const relativePath = relativePosix(cwd, entryPath);
 				if (relativePath === null || relativePath === "" || relativePath === ".." || relativePath.startsWith("../")) {
 					return "File outside session cwd";
 				}
-				let sessionScopeContext = null;
-				try { sessionScopeContext = bridge && typeof bridge.scope === "function" ? bridge.scope(sessionId) : null; } catch (error) { sessionScopeContext = null; }
-				if (!sessionScopeContext) return "Cannot get session scope";
-				const inputState = capturedInput || null;
-				const draft = (inputState && typeof inputState.draft === "string") ? inputState.draft : "";
-				const draftRevision = (inputState && typeof inputState.draftRev === "number") ? inputState.draftRev : 0;
-				const caret = draft.length;
 				const reference = {
 					source: "reference",
 					ref: "@" + relativePath,
@@ -221,32 +335,19 @@ window.__ModuleLoader__.load({
 					appearance: "file",
 					clipboardText: "@" + relativePath,
 				};
-				const span = { start: caret, end: caret, draftRev: draftRevision };
-				let inserted = false;
-				// 动态取输入机的 liveRev, 避免 CAS (draftRev 不匹配) 失败。
+				const officialError = insertReferenceByOfficialApi(sessionId, reference);
+				if (officialError === null) return null;
+				// 官方 API 不可用时退化为 DOM 插入 (至少把 mention 文本落到草稿里)
 				try {
-					let conversation = null;
-					try { conversation = sessionScopeContext && typeof sessionScopeContext.get === "function" ? sessionScopeContext.get("conversation") : null; } catch (error) { conversation = null; }
-					const targetSessionId = (sessionScopeContext.session && sessionScopeContext.session.id) || sessionId || null;
-					const shell = conversation && conversation.input && typeof conversation.input.shell === "function" ? conversation.input.shell(targetSessionId) : null;
-					const liveRevision = shell && shell.rev !== undefined ? shell.rev : null;
-					if (liveRevision !== null && liveRevision !== undefined) { span.draftRev = liveRevision; }
-				} catch (error) { /* 拿不到 liveRev 时沿用原 draftRev */ }
-				try { inserted = sessionScopeContext.bail(sessionScopeContext, "slash/input-insert-reference", { reference, span }) === true; } catch (error) { inserted = false; }
-				// bail 失败时退化为 DOM 插入 (任何版本都能兜底)。
-				if (!inserted) {
-					try {
-						const editor = (typeof document !== "undefined") ? document.querySelector('[contenteditable="true"]') : null;
-						if (editor) {
-							editor.focus();
-							const insertedText = reference && reference.ref ? reference.ref.replace(/^@/, "") : "";
-							const ok = document.execCommand("insertText", false, "@" + insertedText + " ");
-							if (ok) return null;
-						}
-					} catch (domError) { /* 忽略, 继续返回错误信息 */ }
-					return "Insert failed: " + (reference && reference.ref ? reference.ref : "");
-				}
-				return null;
+					const editor = (typeof document !== "undefined") ? document.querySelector('[contenteditable="true"]') : null;
+					if (editor) {
+						editor.focus();
+						const insertedText = reference.ref.replace(/^@/, "");
+						const ok = document.execCommand("insertText", false, "@" + insertedText + " ");
+						if (ok) return null;
+					}
+				} catch (domError) { /* 忽略, 继续返回错误信息 */ }
+				return officialError;
 			} catch (error) {
 				console.error("[dsh-sidebar-extend] insertOfficialReference error:", error);
 				return String((error && error.message) || error);
@@ -475,7 +576,7 @@ window.__ModuleLoader__.load({
 
 		// ---- 资源管理器面板 (官方 tab 格子的正文) ----
 
-		function ExplorerView({ sessionId, cwd, workspaceRoot, refreshTick, onRefresh, t, onOpenFile, onEdit, bridge }) {
+		function ExplorerView({ sessionId, cwd, workspaceRoot, refreshTick, onRefresh, t, onOpenFile, onEdit }) {
 			// 当前正在浏览的目录: 默认会话工作目录 cwd (即"这个会话锁指定的目录"),
 			// 无会话/无 cwd 时回退工作区根 workspaceRoot; 之后可由路径框上溯任意路径。
 			const initialRoot = (cwd || workspaceRoot || "");
@@ -575,7 +676,7 @@ window.__ModuleLoader__.load({
 				if (id === "insertref") {
 					if (menu.entry.isDir) return;
 					// 官方 @ 引用以会话工作目录 (header.cwd) 为根 —— 正是侧栏解析出的 cwd。
-					insertOfficialReference(bridge, sessionId, cwd, menu.entry.path).then((insertError) => {
+					insertOfficialReference(sessionId, cwd, menu.entry.path).then((insertError) => {
 						if (insertError) showNotice(insertError);
 					});
 					return;
@@ -737,24 +838,6 @@ window.__ModuleLoader__.load({
 				return tab.actions.bindCommands({ refresh: () => setRefreshTick((tick) => tick + 1) });
 			}, [tab.actions, tab.id]);
 
-			// 官方 @ 引用插入需要的会话级通道 (与 dsh-file-browser 插件相同):
-			//   provideInfo(id) -> standard-kit 提供包
-			//   scope(id)       -> 会话作用域 ctx (用于派发 slash/input-insert-reference)
-			const bridge = {
-				provideInfo: (id) => {
-					try {
-						const sessions = pluginContext && pluginContext.sessions;
-						return sessions && typeof sessions.provideInfo === "function" ? sessions.provideInfo(id) : null;
-					} catch (error) { return null; }
-				},
-				scope: (id) => {
-					try {
-						const sessions = pluginContext && pluginContext.sessions;
-						return sessions && typeof sessions.resolveAgentScope === "function" ? sessions.resolveAgentScope(id) : (sessions && typeof sessions.scope === "function" ? sessions.scope(id) : null);
-					} catch (error) { return null; }
-				},
-			};
-
 			// 单击文件行: 交给官方资源预览 (Markdown/代码/图片/PDF 都由官方渲染)。
 			const openResource = (absolutePath) => {
 				if (!tab || !tab.actions) return;
@@ -787,7 +870,6 @@ window.__ModuleLoader__.load({
 				t,
 				onOpenFile: (entry) => openResource(entry.path),
 				onEdit: openEdit,
-				bridge,
 			});
 		}
 
