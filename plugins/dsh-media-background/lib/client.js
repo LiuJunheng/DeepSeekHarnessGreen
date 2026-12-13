@@ -80,6 +80,9 @@ window.__ModuleLoader__.load({
 			playing: false,
 			active: false,                    // 背景是否开启 (video 是否挂载)
 			panelOpen: false,
+			// 入口按钮的自定义位置 ({left, top}, 视口坐标); null = 用默认右下角。
+			// 用户长按按钮拖动后写入, 并随其他偏好一起持久化, 下次打开仍在原处。
+			btnPos: null,
 			volume: 0.7,
 			opacity: 0.35,
 			// 播放模式 (持久化在 localStorage):
@@ -183,6 +186,7 @@ window.__ModuleLoader__.load({
 					opacity: S.opacity,
 					playMode: S.playMode,
 					lastItem: S.lastItem,
+					btnPos: S.btnPos,
 				}));
 			} catch (error) { /* 忽略存储失败 */ }
 		}
@@ -203,6 +207,12 @@ window.__ModuleLoader__.load({
 					S.playMode = saved.playMode;
 				} else if (typeof saved.loop === "boolean") {
 					S.playMode = saved.loop ? "repeat-all" : "sequential";
+				}
+				// 入口按钮的自定义位置: 两个分量都必须是数字才接受, 否则回落到默认右下角。
+				if (saved.btnPos && typeof saved.btnPos === "object" &&
+					typeof saved.btnPos.left === "number" && typeof saved.btnPos.top === "number" &&
+					isFinite(saved.btnPos.left) && isFinite(saved.btnPos.top)) {
+					S.btnPos = { left: saved.btnPos.left, top: saved.btnPos.top };
 				}
 				// 上次播放项: 只接受带有效 url 的对象; kind 非法时按视频兼容。
 				// 老版本没有该字段时保持 null, 启动恢复会自动回退清单第一首。
@@ -1009,21 +1019,198 @@ window.__ModuleLoader__.load({
 			return style;
 		}
 
+		// ---- 入口按钮的位置与拖动 (2026-12-13) ----
+		// 设计目的:
+		//   1. 官方界面在窗口右下角本身也有浮动控件 (实测露出一个 danger 色 #f25a5a 的圆点,
+		//      属于官方状态/通知类指示器)。本按钮原来固定 right:14px / bottom:14px 且
+		//      z-index 接近上限, 会把它整块盖住, 用户只能看到露出的一角红色。
+		//   2. 因此默认位置上移到 bottom:56px, 并允许用户"长按按钮后拖动"到任意位置,
+		//      位置写入 localStorage, 下次打开仍在原处。
+		// 交互约定:
+		//   - 按下后 200ms 内松开 = 单击 (开/关面板), 与原行为一致;
+		//   - 按住超过 200ms 进入拖动, 松手保存位置, 不触发面板开关;
+		//   - 长按生效前指针移动超过 4px 视为普通滑动, 取消长按 (避免误拖);
+		//   - 始终限制在视口内, 并保留 4px 边缘间距, 防止拖出屏幕后找不回来。
+		var BTN_LONG_PRESS_MS = 200;         // 长按判定时长 (毫秒, 2026-12-13 按用户反馈由 400 调短)
+		var BTN_PRESS_MOVE_TOLERANCE = 4;    // 长按生效前允许的指针抖动 (像素)
+		var BTN_EDGE_GAP = 4;                // 拖动时与视口边缘保留的最小间距 (像素)
+		var DEFAULT_BTN_RIGHT = 14;          // 默认距视口右边缘 (像素)
+		var DEFAULT_BTN_BOTTOM = 56;         // 默认距视口底边缘 (像素, 避开官方右下角状态圆点)
+		// 语言切换会销毁并重建 UI (新的按钮节点), 但 resize 监听只需绑一次:
+		// applyButtonPosition 读的是模块级 btn, 重建后自动指向新按钮, 不必重复绑定。
+		var buttonResizeBound = false;
+
+		/** 把按钮坐标限制在视口内 (用按钮实际尺寸计算, 不写死宽高)。 */
+		function clampButtonPosition(left, top) {
+			var viewWidth = window.innerWidth || 1280;
+			var viewHeight = window.innerHeight || 800;
+			var rect = btn.getBoundingClientRect();
+			var maxLeft = Math.max(BTN_EDGE_GAP, viewWidth - rect.width - BTN_EDGE_GAP);
+			var maxTop = Math.max(BTN_EDGE_GAP, viewHeight - rect.height - BTN_EDGE_GAP);
+			if (left < BTN_EDGE_GAP) left = BTN_EDGE_GAP;
+			if (top < BTN_EDGE_GAP) top = BTN_EDGE_GAP;
+			if (left > maxLeft) left = maxLeft;
+			if (top > maxTop) top = maxTop;
+			return { left: Math.round(left), top: Math.round(top) };
+		}
+
+		/** 把"记忆的位置"或"默认右下角"应用到按钮上。窗口缩放后也复用它做纠正。 */
+		function applyButtonPosition() {
+			if (btn == null) return;
+			if (S.btnPos) {
+				var position = clampButtonPosition(S.btnPos.left, S.btnPos.top);
+				S.btnPos = position;
+				btn.style.right = "auto";
+				btn.style.bottom = "auto";
+				btn.style.left = position.left + "px";
+				btn.style.top = position.top + "px";
+			} else {
+				btn.style.left = "";
+				btn.style.top = "";
+				btn.style.right = DEFAULT_BTN_RIGHT + "px";
+				btn.style.bottom = DEFAULT_BTN_BOTTOM + "px";
+			}
+		}
+
+		/** 绑定"长按拖动 / 短按开关面板"交互 (Pointer Events, 鼠标与触屏通用)。
+		 *  onShortPress: 短按时要执行的开关动作 (由 buildUI 传入 togglePanel,
+		 *  因为 togglePanel 定义在 buildUI 内部, 模块级函数拿不到它)。 */
+		function bindButtonDrag(onShortPress) {
+			if (btn == null) return;
+			var pressTimer = null;          // 长按计时器
+			var dragging = false;           // 是否已进入拖动状态
+			var movedBeyondTolerance = false; // 长按生效前是否已明显移动
+			var startClientX = 0;           // 按下时的指针横坐标
+			var startClientY = 0;           // 按下时的指针纵坐标
+			var originLeft = 0;             // 按下时按钮左上角横坐标
+			var originTop = 0;              // 按下时按钮左上角纵坐标
+
+			function clearPressTimer() {
+				if (pressTimer !== null) {
+					clearTimeout(pressTimer);
+					pressTimer = null;
+				}
+			}
+
+			function enterDragMode() {
+				var rect = btn.getBoundingClientRect();
+				originLeft = rect.left;
+				originTop = rect.top;
+				dragging = true;
+				btn.style.cursor = "grabbing";
+				// 切到 left/top 定位: 与 right/bottom 解耦, 避免拖动时两套定位互相干扰
+				btn.style.left = originLeft + "px";
+				btn.style.top = originTop + "px";
+				btn.style.right = "auto";
+				btn.style.bottom = "auto";
+			}
+
+			btn.addEventListener("pointerdown", function (event) {
+				// 只响应鼠标左键; 触屏与触控笔没有 button 概念, 直接放行
+				if (event.pointerType === "mouse" && event.button !== 0) return;
+				startClientX = event.clientX;
+				startClientY = event.clientY;
+				dragging = false;
+				movedBeyondTolerance = false;
+				clearPressTimer();
+				pressTimer = setTimeout(function () {
+					pressTimer = null;
+					enterDragMode();
+				}, BTN_LONG_PRESS_MS);
+				// 捕获指针: 指针移出按钮后仍能继续收到 move/up, 拖动不会中途断掉
+				if (btn.setPointerCapture) {
+					try {
+						btn.setPointerCapture(event.pointerId);
+					} catch (error) { /* 部分环境不支持指针捕获, 忽略 */ }
+				}
+			});
+
+			btn.addEventListener("pointermove", function (event) {
+				if (!dragging) {
+					// 长按还没生效就明显移动 → 视为普通滑动, 取消长按 (不打开面板)
+					if (pressTimer !== null) {
+						var movedX = Math.abs(event.clientX - startClientX);
+						var movedY = Math.abs(event.clientY - startClientY);
+						if (movedX > BTN_PRESS_MOVE_TOLERANCE || movedY > BTN_PRESS_MOVE_TOLERANCE) {
+							movedBeyondTolerance = true;
+							clearPressTimer();
+						}
+					}
+					return;
+				}
+				event.preventDefault();
+				var position = clampButtonPosition(
+					originLeft + (event.clientX - startClientX),
+					originTop + (event.clientY - startClientY)
+				);
+				btn.style.left = position.left + "px";
+				btn.style.top = position.top + "px";
+			});
+
+			btn.addEventListener("pointerup", function () {
+				var wasDragging = dragging;
+				clearPressTimer();
+				dragging = false;
+				btn.style.cursor = "grab";
+				if (wasDragging) {
+					// 拖动结束: 以按钮真实位置落库, 再走一次纠正 (防止窗口缩放导致越界)
+					var rect = btn.getBoundingClientRect();
+					S.btnPos = { left: Math.round(rect.left), top: Math.round(rect.top) };
+					applyButtonPosition();
+					saveStore();
+					return;
+				}
+				// 短按且没有明显移动 → 等同于原来的单击: 开/关面板
+				if (!movedBeyondTolerance) {
+					onShortPress();
+				}
+			});
+
+			btn.addEventListener("pointercancel", function () {
+				// 系统中断 (来电/手势取消): 复位拖动状态, 不保存也不开关面板
+				clearPressTimer();
+				dragging = false;
+				movedBeyondTolerance = false;
+				btn.style.cursor = "grab";
+			});
+
+			// 键盘可达性: 指针交互已由 pointerup 接管, 这里补回 Enter / 空格的开关能力
+			btn.addEventListener("keydown", function (event) {
+				if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
+					event.preventDefault();
+					onShortPress();
+				}
+			});
+
+			// 窗口尺寸变化后把按钮拉回可视区 (自定义位置可能因窗口变小而越界)
+			if (!buttonResizeBound) {
+				buttonResizeBound = true;
+				window.addEventListener("resize", function () {
+					applyButtonPosition();
+				});
+			}
+		}
+
 		function buildUI() {
 			rootEl = el("div", { id: "dsw-mbg-root" });
 			document.head.appendChild(cssText());
 			document.body.appendChild(rootEl);
 
-			// 右下角浮动按钮。
+			// 右下角浮动按钮 (长按可拖动, 位置见 applyButtonPosition)。
 			btn = el("button", {
 				id: "dsw-mbg-btn",
-				on: { click: togglePanel },
 			});
-			btn.style.cssText = "position:fixed;right:14px;bottom:14px;z-index:2147483000;padding:8px 14px;" +
+			btn.style.cssText = "position:fixed;right:" + DEFAULT_BTN_RIGHT + "px;bottom:" + DEFAULT_BTN_BOTTOM + "px;" +
+				"z-index:2147483000;padding:8px 14px;" +
 				"border-radius:20px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);" +
-				"color:var(--dsw-alias-label-primary);font-size:13px;backdrop-filter:blur(6px);";
+				"color:var(--dsw-alias-label-primary);font-size:13px;backdrop-filter:blur(6px);" +
+				// touch-action:none 让触屏拖动不被浏览器手势抢走; user-select:none 避免拖动时选中文字
+				"touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;";
 			btn.textContent = "🎬 " + _dsht("plugin.media_background.tab_label", "观星");
+			btn.title = _dsht("plugin.media_background.title_drag_button", "长按可拖动到任意位置");
 			rootEl.appendChild(btn);
+			applyButtonPosition();
+			bindButtonDrag(togglePanel);
 
 			// 面板。
 			const head = el("div", { id: "dsw-mbg-head" }, [
