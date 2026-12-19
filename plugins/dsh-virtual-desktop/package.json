@@ -1,0 +1,36 @@
+{
+  "name": "dsh-virtual-desktop",
+  "version": "0.1.0",
+  "description": "【测试功能 / 实验性】DSH 虚拟桌面插件：把 Computer Use（CUA）的 Windows helper 启动到独立隐藏桌面，主桌面应用、前台焦点与物理键鼠不受影响。插件启停即开关：启用=虚拟桌面接管 CUA，停用=恢复官方主桌面 CUA。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.5",
+    "@deepseek-ai/dsh-cua": "*",
+    "@deepseek-ai/dsh-system-prompt": "*",
+    "@deepseek-ai/dsh-tools": "*",
+    "@deepseek-ai/schemastery": "^3.18.5"
+  },
+  "files": [
+    "lib",
+    "bin",
+    "src",
+    "cordis.patch.yml",
+    "build_helper.bat"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [],
+      "platform": "web"
+    }
+  },
+  "license": "Apache-2.0"
+}

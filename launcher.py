@@ -3279,6 +3279,45 @@ class Launcher:
                          stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
 
+    def virtual_desktop_env(self):
+        """构造 dsh-virtual-desktop 插件需要的环境变量 (仅 Windows)。
+
+        返回字典 (可能为空):
+          DSH_VD_HELPER_WRAPPER  虚拟桌面包装器 VdHelperWrapper.exe 绝对路径
+          DSH_VD_REAL_HELPER     官方 dsh-cua-windows helper 绝对路径
+          DSH_VD_DESKTOP_NAME    隐藏桌面名 (默认 DSH-VirtualDesktop)
+        包装器或 helper 缺失时不设置这些变量并记录警告: 若 dsh-virtual-desktop 插件仍启用,
+        其路径校验会显式报错 (不会静默退回主桌面 CUA); 停用该插件即可恢复官方行为。
+        """
+        env = {}
+        if sys.platform != "win32":
+            return env
+        wrapper_candidates = [
+            os.path.join(DSH_HOME_DIR, "profiles", DEFAULT_PROFILE, "node_modules",
+                         "dsh-virtual-desktop", "bin", "VdHelperWrapper.exe"),
+            os.path.join(BASE_DIR, "plugins", "dsh-virtual-desktop", "bin", "VdHelperWrapper.exe"),
+        ]
+        wrapper_path = None
+        for candidate in wrapper_candidates:
+            if os.path.isfile(candidate):
+                wrapper_path = os.path.abspath(candidate)
+                break
+        real_helper_path = os.path.join(
+            DSH_DIR, "node_modules", "@deepseek-ai", "dsh-cua-windows",
+            "native", "bin", "win-x64", "dsh-cua-windows.exe")
+        if wrapper_path is None:
+            self.log("[警告] 未找到虚拟桌面包装器 VdHelperWrapper.exe (plugins/dsh-virtual-desktop/bin)，"
+                     "dsh-virtual-desktop 插件若启用将显式报错；可在插件管理里停用该插件恢复主桌面 CUA")
+            return env
+        if not os.path.isfile(real_helper_path):
+            self.log("[警告] 未找到官方 CUA helper (%s)，dsh-virtual-desktop 插件若启用将显式报错"
+                     % real_helper_path)
+            return env
+        env["DSH_VD_HELPER_WRAPPER"] = wrapper_path
+        env["DSH_VD_REAL_HELPER"] = os.path.abspath(real_helper_path)
+        env["DSH_VD_DESKTOP_NAME"] = os.environ.get("DSH_VD_DESKTOP_NAME") or "DSH-VirtualDesktop"
+        return env
+
     def build_env(self):
         """构造运行环境: 把便携 Node 的 bin 目录与 pnpm 全局目录加入 PATH,
         并把 npm/pnpm/临时目录全部重定向到本地 runtime, 实现绿色便携"""
@@ -3309,6 +3348,8 @@ class Launcher:
         tmp_dir = self.config.get("tmp_dir") or TMP_DIR
         env["TEMP"] = tmp_dir
         env["TMP"] = tmp_dir
+        # 虚拟桌面插件 (dsh-virtual-desktop) 的包装器与官方 CUA helper 路径
+        env.update(self.virtual_desktop_env())
         return env
 
     def _apply_language_preference(self):

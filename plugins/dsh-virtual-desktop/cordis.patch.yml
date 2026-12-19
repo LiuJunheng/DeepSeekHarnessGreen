@@ -1,0 +1,14 @@
+# dsh-virtual-desktop bundle patch:
+# 1) 禁用官方 Windows CUA 提供方行（改由本插件提供的虚拟桌面版接管）
+# 2) 把虚拟桌面提供方作为一行插入 cua-runtime 组（随 ui-cua 的 cuaEnabled 开关加载/卸载）
+# 说明: 插件停用时本 bundle patch 不参与组合，官方 cua-windows 行完全保持原样。
+- id: cua-windows
+  name: '@deepseek-ai/dsh-cua-windows'
+  disabled: true
+- id: cua-runtime
+  insert:
+    - id: cua-virtual-desktop
+      name: dsh-virtual-desktop
+      inject: [cuaEnabled]
+      config:
+        agentPreset: ptc
