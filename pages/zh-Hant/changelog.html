@@ -54,331 +54,282 @@
     <div id="changelog-loading" class="changelog-state">正在載入發布記錄...</div>
     <div id="changelog-error" class="changelog-state changelog-state-error" hidden>載入失敗，請稍後重試或直接造訪 <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases" target="_blank" rel="noopener">GitHub Releases</a>。</div>
     <div id="changelog-list" class="changelog-list">
-<section class="changelog-item" data-tag="v1.0.46" data-embedded="true">
+<section class="changelog-item" data-tag="v1.0.53" data-embedded="true">
   <header class="changelog-header">
-    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/tag/v1.0.46" target="_blank" rel="noopener" class="changelog-tag">v1.0.46</a>
-    <span class="changelog-date">2026-10-24</span>
+    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/tag/v1.0.53" target="_blank" rel="noopener" class="changelog-tag">v1.0.53</a>
+    <span class="changelog-date">2026-12-13</span>
   </header>
-  <div class="changelog-body"><p><a href="#cn-1.0.46" target="_blank" rel="noopener">中文</a> | <a href="#en-1.0.46" target="_blank" rel="noopener">English</a></p>
-<p>&lt;a id=&quot;cn-1.0.46&quot;&gt;&lt;/a&gt;</p>
-<p>&gt; 覆盖 1 个功能 commit + 站点/依赖同步，上一版本是 v1.0.45</p>
+  <div class="changelog-body"><p><a href="#cn-1.0.53" target="_blank" rel="noopener">中文</a> | <a href="#en-1.0.53" target="_blank" rel="noopener">English</a></p>
+<p>&lt;a id=&quot;cn-1.0.53&quot;&gt;&lt;/a&gt;</p>
+<p>&gt; 覆盖 v1.0.52 之后的改动</p>
 <h3>新增功能</h3>
 <ul>
-<li><strong>技能中心插件（dsh-skill-center）</strong>：给 WebUI 补上官方缺失的技能管理入口，纯插件、零依赖、无构建步骤。</li>
-<li><strong>左侧栏「技能」入口</strong>：打开中央「技能中心」页面，按 <strong>官方技能（只读）/ 我的技能（可管理）/ 其他来源（只读）/ 已停用</strong> 分组展示，支持搜索与 <code>SKILL.md</code> 预览。</li>
-<li><strong>聊天输入框「技能」选择器</strong>：可搜索的技能列表，点选后把 <code>/name</code> 插入草稿，发送时走原生显式调用链路（出现 Instructions 卡片），不用手打斜杠。</li>
-<li><strong>个人技能管理</strong>：新建、编辑保存（原子写）、停用 / 启用、删除（进回收站）、在文件管理器中打开目录；个人技能存 <code>runtime/dsh-home/skills</code>，与官方技能物理隔离，不复制、不改官方文件。</li>
-<li><strong>ZIP 导入</strong>：支持一次导入多个技能（<code>&lt;name&gt;/SKILL.md</code>、根级 <code>SKILL.md</code>、单层包装目录、<code>skills/&lt;name&gt;/SKILL.md</code>、根级 <code>&lt;name&gt;.md</code>），兼容 TRAE / WorkBuddy 导出的压缩包（显式目录条目、<code>./</code> 前缀），也可把 ZIP 直接拖到页面上导入。</li>
-<li><strong>安全保障</strong>：拒绝 zip-slip（绝对路径 / <code>..</code>）、ZIP 炸弹（压缩比 &gt;200）、加密 ZIP、ZIP64、分卷与符号链接条目；单 <code>SKILL.md</code> ≤256KB、单 bundle ≤8MB / ≤200 文件；路由仅本机回环。</li>
-<li><strong>同名冲突</strong>：默认失败；勾选「覆盖」后旧技能进回收站，同名官方技能需显式勾选「允许遮蔽」。</li>
-</ul>
-<h3>技术架构</h3>
-<ul>
-<li>双端插件包（<code>dsh.bundle.patch</code> + <code>dsh.client</code>），与绿色版其他内置插件一致：</li>
-<li>宿主端 <code>lib/index.js</code> 注册 9 条 <code>/__dsh/skill-center/*</code> 路由，用 <code>ctx.skills</code> 读官方技能、用 Node <code>fs</code> 管理个人技能；</li>
-<li>客户端 <code>lib/client.js</code> 注册 3 个插槽：<code>sidebar.panellist</code>（左侧入口）、<code>main</code>（中央页面）、<code>conversation.input.left</code>（输入框按钮与选择器）；</li>
-<li>客户端不依赖任何 <code>@deepseek-ai/dsh-client-*</code> 包，样式使用 <code>--dsw-alias-*</code> 主题 token；插槽缺失时只 <code>console.warn</code> 跳过，不影响其他插件。</li>
-</ul>
-<h3>内部改动（对外行为无变化）</h3>
-<ul>
-<li>内置插件 <code>dsh-memory</code> / <code>dsh-session-rewind</code> 的 <code>@deepseek-ai/*</code> 依赖同步到宿主版本 <code>0.2.1-rc.3</code>（启动器自愈回写）。</li>
-<li>官网三语首页补充「技能中心」插件卡片，插件数量文案同步为 12 款。</li>
-</ul>
-<h3>版本更新</h3>
-<ul>
-<li>GREEN_VERSION: 1.0.45 → 1.0.46</li>
-</ul>
-<h3>升级建议</h3>
-<ul>
-<li>绿色版覆盖安装即可；技能中心随包内置，安装环境后自动出现在左侧栏。</li>
-<li>个人技能保存在 <code>runtime/dsh-home/skills</code>，升级不会丢失；删除的技能在 <code>runtime/dsh-home/skill-center/trash/</code> 可手动恢复。</li>
-</ul>
-<p>&lt;a id=&quot;en-1.0.46&quot;&gt;&lt;/a&gt;</p>
-<p>&gt; 1 feature commit plus site/dependency sync; previous version is v1.0.45</p>
-<h3>New Features</h3>
-<ul>
-<li><strong>Skill Center plugin (dsh-skill-center)</strong>: fills the gap left by the official WebUI — a proper skill management entry, as a pure plugin with zero dependencies and no build step.</li>
-<li><strong>Left-sidebar &quot;Skills&quot; entry</strong>: opens the central Skill Center page, grouped into <strong>Official skills (read-only) / My skills (manageable) / Other sources (read-only) / Disabled</strong>, with search and <code>SKILL.md</code> preview.</li>
-<li><strong>Composer &quot;Skills&quot; picker</strong>: searchable list of user-invocable skills; clicking inserts <code>/name </code> into the draft and sends through the native explicit-invocation path (Instructions card appears) — no need to type the slash manually.</li>
-<li><strong>Personal skill management</strong>: create, edit and save (atomic write), disable / enable, remove (to trash), open the folder in the file manager. Personal skills live in <code>runtime/dsh-home/skills</code>, physically separated from official skills — nothing is copied and no official file is modified.</li>
-<li><strong>ZIP import</strong>: import one or more skills at once (<code>&lt;name&gt;/SKILL.md</code>, root-level <code>SKILL.md</code>, single wrapper directory, <code>skills/&lt;name&gt;/SKILL.md</code>, root-level <code>&lt;name&gt;.md</code>), compatible with TRAE / WorkBuddy exports (explicit directory entries, <code>./</code> prefixes); you can also drop a ZIP onto the page.</li>
-<li><strong>Safety</strong>: rejects zip-slip (absolute paths / <code>..</code>), ZIP bombs (compression ratio &gt; 200), encrypted ZIPs, ZIP64, multi-volume and symlink entries; single <code>SKILL.md</code> ≤ 256KB, single bundle ≤ 8MB / ≤ 200 files; routes are loopback-only.</li>
-<li><strong>Name conflicts</strong>: fail by default; with &quot;Overwrite&quot; the old skill goes to trash, and shadowing an official skill requires explicitly checking &quot;Allow shadowing&quot;.</li>
-</ul>
-<h3>Technical Architecture</h3>
-<ul>
-<li>Dual-end plugin package (<code>dsh.bundle.patch</code> + <code>dsh.client</code>), consistent with the other bundled plugins:</li>
-<li>Host side <code>lib/index.js</code> registers 9 <code>/__dsh/skill-center/*</code> routes, reading official skills via <code>ctx.skills</code> and managing personal skills with Node <code>fs</code>;</li>
-<li>Client side <code>lib/client.js</code> registers 3 slots: <code>sidebar.panellist</code> (left entry), <code>main</code> (central page), <code>conversation.input.left</code> (composer button and picker);</li>
-<li>The client imports no <code>@deepseek-ai/dsh-client-*</code> packages and styles itself with <code>--dsw-alias-*</code> theme tokens; if a slot is missing it only logs <code>console.warn</code> and skips, without affecting other plugins.</li>
-</ul>
-<h3>Internal Changes (no user-visible behavior change)</h3>
-<ul>
-<li>Bundled plugins <code>dsh-memory</code> / <code>dsh-session-rewind</code> have their <code>@deepseek-ai/*</code> dependencies synced to the host version <code>0.2.1-rc.3</code> (launcher self-healing rewrite).</li>
-<li>The trilingual site home page now includes a Skill Center plugin card, and the plugin-count copy is updated to 12.</li>
-</ul>
-<h3>Version Bump</h3>
-<ul>
-<li>GREEN_VERSION: 1.0.45 → 1.0.46</li>
-</ul>
-<h3>Upgrade Notes</h3>
-<ul>
-<li>Green edition: overwrite install is sufficient. Skill Center ships bundled and appears in the left sidebar after the environment is installed.</li>
-<li>Personal skills are kept in <code>runtime/dsh-home/skills</code> and survive upgrades; removed skills can be recovered manually from <code>runtime/dsh-home/skill-center/trash/</code>.</li>
-</ul></div>
-  <div class="changelog-download">
-    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/download/v1.0.46/DSH-GreenPortable-v1.0.46.zip" target="_blank" rel="noopener" class="btn btn-primary">DSH-GreenPortable-v1.0.46.zip</a>
-  </div>
-</section>
-<section class="changelog-item" data-tag="v1.0.45" data-embedded="true">
-  <header class="changelog-header">
-    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/tag/v1.0.45" target="_blank" rel="noopener" class="changelog-tag">v1.0.45</a>
-    <span class="changelog-date">2026-10-17</span>
-  </header>
-  <div class="changelog-body"><p><a href="#cn-1.0.45" target="_blank" rel="noopener">中文</a> | <a href="#en-1.0.45" target="_blank" rel="noopener">English</a></p>
-<p>&lt;a id=&quot;cn-1.0.45&quot;&gt;&lt;/a&gt;</p>
-<p>&gt; 覆盖 3 个 commit（另含本次未提交修复）/ 上一版本 v1.0.44</p>
-<h3>新增功能</h3>
-<ul>
-<li><strong>升级前自动备份开关</strong>：常规设置新增「升级 DSH 前自动备份」（默认开启）。关闭后升级不再生成 <code>runtime/backup</code> 旧版备份，适合磁盘紧张或习惯手动备份的用户；关闭时升级确认框与完成提示会同步改为「未备份」文案。</li>
-<li><strong>推荐插件新增 <code>dsh-context</code></strong>：可在 WebUI 面板实时查看当前会话上下文的 token 构成与历史变化。</li>
+<li><strong>「观星」入口按钮可以拖动了</strong>：按住按钮约 0.2 秒后即可拖到任意位置，松手自动记住（存在浏览器本地，下次打开仍在原处）；短按仍是开关面板，窗口缩小后按钮会自动回到可视区。默认位置也上移了一点，不再压住官方界面右下角的状态圆点。</li>
 </ul>
 <h3>修复</h3>
 <ul>
-<li><strong>适配 dsh 0.2.1-rc.2，局域网模式重新可用</strong>：</li>
-<li>官方新版把 <code>--host 0.0.0.0</code> 的放开点改成两道 wildcard 校验（<code>dsh-web-app</code> 命令行 + <code>dsh-host-webserver</code> 配置），旧补丁失效会导致局域网模式直接启动失败。现已同时适配两道校验。</li>
-<li>官方新版不再自动把本机局域网 IP 加入 <code>trustedHosts</code>。启动器现在会在「受信任主机」留空时自动追加 <code>--trusted-host</code>；填写后仍只信任填写的地址。</li>
-<li>修复 Chrome 150+ 无端口 Origin 导致 <code>/api</code> 全 403 的补丁锚点，在新版 dsh 下继续生效。</li>
-<li><strong>局域网模式认证地址缺少 token</strong>：新版 dsh 会先打印一行 <code>dsh web: listening on 0.0.0.0 ...</code>，旧解析逻辑误取该行，导致服务地址与局域网地址都不带 <code>?token=</code>，打开即 401。现已改为从后往前查找带 token 的地址。</li>
-<li><strong>桌面版无法跳转 DeepSeek 账号扫码页</strong>：WebView2 不支持 <code>window.open</code>，现统一转交系统浏览器打开，登录后可正常回调。</li>
-<li><strong>用量统计余额</strong>：改为 API Key 优先、DeepSeek 账号登录兜底；只登录账号未配置 Key 时余额卡片也能显示。</li>
+<li><strong>右键「以官方 @ 引用插入」报 <code>Cannot get session scope</code></strong>：DSH 0.3.x 更换了客户端插入引用的接口（旧的 <code>resolveAgentScope</code> 已移除，<code>scope(id)</code> 只对&quot;已打开保留&quot;的会话有效），导致侧栏文件树与文件浏览器的这个菜单项失效。现已改用官方现行接口（会话绑定 → 会话输入框 <code>addReferences</code>），插入效果与官方文件右键菜单一致：草稿里出现 <code>@文件名</code> 的引用块，发送时自动序列化为相对路径。</li>
+<li><strong>文件浏览器弹窗取不到当前会话</strong>：会话列表快照里已没有原来的 <code>current</code> 字段，弹窗的默认路径与 @ 插入都会退化；现改为从会话服务读取当前选中的会话。</li>
+</ul>
+<h3>版本更新</h3>
+<ul>
+<li>GREEN_VERSION: 1.0.52 → 1.0.53</li>
+<li>内置插件 dsh-sidebar-extend: 0.3.0 → 0.3.1</li>
+<li>内置插件 dsh-file-browser: 0.4.0 → 0.4.1</li>
+<li>内置插件 dsh-media-background: 0.1.0 → 0.1.1</li>
+</ul>
+<h3>升级建议</h3>
+<ul>
+<li>绿色版覆盖安装即可，已有设置、插件与会话不受影响。</li>
+<li>从 v1.0.52 升级的用户：首次启动会自动同步上述三个内置插件，无需手动重装；若界面仍是旧行为，强制刷新一次页面（Ctrl+R）即可。</li>
+<li>已拖过位置的机器：按钮位置保存在浏览器本地存储里，升级后保持原样；想恢复默认位置可在开发者工具里删掉该位置记录，或把按钮拖回原处。</li>
+</ul>
+<p>&lt;a id=&quot;en-1.0.53&quot;&gt;&lt;/a&gt;</p>
+<p>&gt; Covers the changes since v1.0.52</p>
+<h3>New Features</h3>
+<ul>
+<li><strong>The &quot;Stargazing&quot; entry button is now draggable</strong>: press and hold for about 0.2 seconds, then drag it anywhere; the position is remembered in local storage and restored next time. A short press still toggles the panel, and the button is pulled back into view when the window shrinks. Its default position moved up a little so it no longer covers the official status dot in the bottom-right corner.</li>
+</ul>
+<h3>Fixes</h3>
+<ul>
+<li><strong>Right-click &quot;Insert as official @ reference&quot; failed with <code>Cannot get session scope</code></strong>: DSH 0.3.x replaced the client-side reference-insertion API (the old <code>resolveAgentScope</code> was removed, and <code>scope(id)</code> only works for a retained/open session), which broke that menu item in both the sidebar file tree and the file browser. It now uses the current official path (session binding → composer <code>addReferences</code>), producing the same result as the official file context menu: an <code>@filename</code> reference chip appears in the draft and is serialized to a relative path on send.</li>
+<li><strong>The file browser could not resolve the current session</strong>: the session list snapshot no longer carries the old <code>current</code> field, so the dialog's default path and @ insertion degraded. It now reads the selected session from the session service.</li>
+</ul>
+<h3>Version</h3>
+<ul>
+<li>GREEN_VERSION: 1.0.52 → 1.0.53</li>
+<li>Bundled plugin dsh-sidebar-extend: 0.3.0 → 0.3.1</li>
+<li>Bundled plugin dsh-file-browser: 0.4.0 → 0.4.1</li>
+<li>Bundled plugin dsh-media-background: 0.1.0 → 0.1.1</li>
+</ul>
+<h3>Upgrade Notes</h3>
+<ul>
+<li>Green edition: overwrite install is sufficient; settings, plugins and sessions are preserved.</li>
+<li>Upgrading from v1.0.52: the three bundled plugins above are synced automatically on first launch — no manual reinstall. If the UI still behaves the old way, force-refresh the page (Ctrl+R).</li>
+<li>Machines that already moved the button: its position lives in browser local storage and survives the upgrade. To restore the default, clear that stored position or drag the button back.</li>
+</ul></div>
+  <div class="changelog-download">
+    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/download/v1.0.53/DSH-GreenPortable-v1.0.53.zip" target="_blank" rel="noopener" class="btn btn-primary">DSH-GreenPortable-v1.0.53.zip</a>
+  </div>
+</section>
+<section class="changelog-item" data-tag="v1.0.52" data-embedded="true">
+  <header class="changelog-header">
+    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/tag/v1.0.52" target="_blank" rel="noopener" class="changelog-tag">v1.0.52</a>
+    <span class="changelog-date">2026-12-09</span>
+  </header>
+  <div class="changelog-body"><p><a href="#cn-1.0.52" target="_blank" rel="noopener">中文</a> | <a href="#en-1.0.52" target="_blank" rel="noopener">English</a></p>
+<p>&lt;a id=&quot;cn-1.0.52&quot;&gt;&lt;/a&gt;</p>
+<p>&gt; 覆盖 v1.0.51 之后的改动</p>
+<h3>修复</h3>
+<ul>
+<li><strong>有新版 dsh 却检查不到</strong>：国内镜像的 <code>dist-tags.next</code> 有时会滞后（与 <code>latest</code> 指向同一旧版本，但 npm 上其实已发布更新的预发布版），叠加 GitHub Releases 拉取失败时，「选择 DSH 版本」只剩当前稳定版一条，容易被误认为「没有新版本」。现在会额外用 npm 已发布版本列表补齐比现有候选更新的版本，预发布版会正确出现在 prerelease 通道并可直接安装。</li>
+<li><strong>输入框「技能」按钮插入技能会清空已输入内容</strong>：此前插件读取了输入框并不提供的草稿字段，草稿恒被当成空字符串，写入技能名时整体覆盖了输入框。现在改为打开技能列表前记录光标位置，点选后在光标处插入 <code>/技能名 </code>，输入框里原有的文字、引用与光标后的内容都会保留。</li>
+</ul>
+<h3>版本更新</h3>
+<ul>
+<li>GREEN_VERSION: 1.0.51 → 1.0.52</li>
+<li>内置插件 dsh-skill-center: 0.2.3 → 0.2.4</li>
+</ul>
+<h3>升级建议</h3>
+<ul>
+<li>绿色版覆盖安装即可，已有设置、插件与会话不受影响。</li>
+<li>从 v1.0.51 升级的用户：首次启动会自动把内置技能插件同步到 0.2.4，无需手动重装。</li>
+<li>想安装预发布版 dsh 的用户：更新检查的 prerelease 通道现在会列出镜像 dist-tag 未跟上的已发布版本，选择后按提示安装即可。</li>
+</ul>
+<p>&lt;a id=&quot;en-1.0.52&quot;&gt;&lt;/a&gt;</p>
+<p>&gt; Covers the changes since v1.0.51</p>
+<h3>Fixes</h3>
+<ul>
+<li><strong>Newer dsh releases could be invisible in the update check</strong>: the <code>next</code> dist-tag on the domestic mirror sometimes lags behind (it still points at the same old version as <code>latest</code> while a newer prerelease is already published on npm). When the GitHub Releases request also failed, the version picker showed only the current stable release, which looked like &quot;no update available&quot;. The check now falls back to the full list of published npm versions and adds any version newer than the current candidates, so prereleases appear in the prerelease channel and can be installed directly.</li>
+<li><strong>The skill button in the composer cleared whatever you had typed</strong>: the plugin read a draft field the composer never provides, so the draft was always treated as empty and inserting a skill name replaced the whole input. It now records the caret position before opening the skill list and inserts <code>/skill-name </code> at that caret, keeping your existing text, references and anything after the caret intact.</li>
+</ul>
+<h3>Version</h3>
+<ul>
+<li>GREEN_VERSION: 1.0.51 → 1.0.52</li>
+<li>Bundled plugin dsh-skill-center: 0.2.3 → 0.2.4</li>
+</ul>
+<h3>Upgrade notes</h3>
+<ul>
+<li>Overwrite the existing folder to upgrade; settings, plugins and sessions are preserved.</li>
+<li>Coming from v1.0.51: the first launch syncs the bundled skill plugin to 0.2.4 automatically, no manual reinstall needed.</li>
+<li>Want a prerelease of dsh? The prerelease channel in the update check now lists published versions that the mirror's dist-tag has not caught up with yet, and you can install them from the picker.</li>
+</ul></div>
+  <div class="changelog-download">
+    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/download/v1.0.52/DSH-GreenPortable-v1.0.52.zip" target="_blank" rel="noopener" class="btn btn-primary">DSH-GreenPortable-v1.0.52.zip</a>
+  </div>
+</section>
+<section class="changelog-item" data-tag="v1.0.51" data-embedded="true">
+  <header class="changelog-header">
+    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/tag/v1.0.51" target="_blank" rel="noopener" class="changelog-tag">v1.0.51</a>
+    <span class="changelog-date">2026-11-24</span>
+  </header>
+  <div class="changelog-body"><p><a href="#cn-1.0.51" target="_blank" rel="noopener">中文</a> | <a href="#en-1.0.51" target="_blank" rel="noopener">English</a></p>
+<p>&lt;a id=&quot;cn-1.0.51&quot;&gt;&lt;/a&gt;</p>
+<p>&gt; 覆盖 v1.0.50 之后的改动</p>
+<h3>修复</h3>
+<ul>
+<li><strong>部分插件在网页端完全加载不出来</strong>：v1.0.50 给命令面板加压缩产物补丁时，生成的分支语句括号不配对，浏览器端执行到该模块就抛语法错误，连带同一批 5 个客户端插件一起失效（表现为设置页空白、命令面板报错）。现已改为两个互不嵌套的独立分支，并在启动时自动检测并修复上一版留下的坏文件，升级后无需手动删缓存。</li>
+<li><strong>pnpm 缓存清理不到真实缓存</strong>：pnpm 11 不再读取 <code>npm_config_store_dir</code> 环境变量与 <code>.npmrc</code> 的 <code>store-dir</code>，实际缓存一直落在 <code>runtime/pnpm-home/store</code>，而清理按钮清的是空目录。现在「清理更新缓存」直接覆盖真实存储位置，可真正释放磁盘；存储位置仍由 pnpm 自身决定，与已装依赖保持一致，不影响插件安装与卸载。</li>
+<li><strong>会话回退页面的错误标签红底红字看不清</strong>：错误码与「未完成」标记原先用同色系的深红文字配实心红底，深浅主题下都难以辨认。现统一改为白字，保持红色背景的警示语义。</li>
 </ul>
 <h3>优化</h3>
 <ul>
-<li>「清理更新缓存」与「清理版本备份」文案区分，避免误删。</li>
-<li>内置插件 peer 依赖同步到 dsh 0.2.1-rc.2。</li>
+<li><strong>pip 下载缓存移出 C 盘</strong>：所有 <code>pip install</code> 显式使用 <code>runtime/pip-cache</code>，不再写入 <code>%LOCALAPPDATA%\pip\Cache</code>；绿色目录拷走或删除都不影响系统盘。</li>
+<li><strong>「清理更新缓存」一键覆盖全部下载缓存</strong>：升级暂存、npm 下载缓存、pnpm 内容寻址存储（含旧位置）、pip 下载缓存统一清理，都是可安全重建的内容，不影响已装版本、插件、会话与登录状态。</li>
+<li><strong>便携 Node 自动升级到 24.22.3</strong>：dsh 0.2.3-alpha.2 起要求 24.x 系列不低于 24.22.3，启动时检测到低版本会自动升级，避免核心升级后无法启动。</li>
 </ul>
 <h3>版本更新</h3>
 <ul>
-<li>GREEN_VERSION: 1.0.44 → 1.0.45</li>
+<li>GREEN_VERSION: 1.0.50 → 1.0.51</li>
 </ul>
 <h3>升级建议</h3>
 <ul>
-<li>绿色版覆盖安装即可，设置与会话不受影响。</li>
-<li>局域网模式建议以管理员身份运行一次启动器，让防火墙规则生效；受信任主机留空 = 自动信任本机全部局域网 IP。</li>
-<li>如果仍停留在旧版 dsh 核心，本次改动同样兼容，不需要额外操作。</li>
+<li>绿色版覆盖安装即可，已有设置、插件与会话不受影响。</li>
+<li>从 v1.0.50 升级的用户：首次启动会自动修复上一版遗留的命令面板补丁，无需手动处理。</li>
+<li>磁盘空间紧张的用户：升级后可点一次「清理更新缓存」，释放 pnpm 旧位置积累的下载缓存。</li>
+<li>注意：程序目录之外的旧缓存（如 <code>%LOCALAPPDATA%\npm-cache</code>、盘符根目录的 <code>.pnpm-store</code>）属于历史版本或其它项目产生，启动器不会擅自删除，确认无其它程序使用后可手动清理。</li>
 </ul>
-<p>&lt;a id=&quot;en-1.0.45&quot;&gt;&lt;/a&gt;</p>
-<p>&gt; Covers 3 commits (plus the uncommitted fixes in this release) / previous version v1.0.44</p>
-<h3>New Features</h3>
+<p>&lt;a id=&quot;en-1.0.51&quot;&gt;&lt;/a&gt;</p>
+<p>&gt; Covers the changes since v1.0.50</p>
+<h3>Fixes</h3>
 <ul>
-<li><strong>Auto-backup toggle before DSH upgrades</strong>: General Settings now has &quot;Auto-backup before upgrading DSH&quot; (enabled by default). When disabled, upgrades no longer create a <code>runtime/backup</code> copy — useful when disk space is tight or you prefer manual backups. The upgrade confirmation and completion dialogs switch to &quot;no backup&quot; wording accordingly.</li>
-<li><strong>New recommended plugin <code>dsh-context</code></strong>: inspect the current session's context token composition and history in a WebUI panel.</li>
-</ul>
-<h3>Bug Fixes</h3>
-<ul>
-<li><strong>DSH 0.2.1-rc.2 compatibility — LAN mode works again</strong>:</li>
-<li>The official release moved the <code>--host 0.0.0.0</code> allowance into two wildcard guards (CLI in <code>dsh-web-app</code> and config schema in <code>dsh-host-webserver</code>). The old patch no longer matched, so LAN mode failed to start. Both guards are now handled.</li>
-<li>The official release no longer adds local LAN IPs to <code>trustedHosts</code> automatically. The launcher now appends <code>--trusted-host</code> for every local LAN IPv4 when the Trusted Hosts field is empty; when you fill it in, only the listed addresses are trusted.</li>
-<li>Updated the Origin comparison patch anchor, so the Chrome 150+ port-less Origin issue no longer causes <code>/api</code> to return 403 on the new dsh.</li>
-<li><strong>Missing token in LAN mode URLs</strong>: the new dsh prints <code>dsh web: listening on 0.0.0.0 ...</code> before the real URL. The old parser picked that line, so both the service URL and LAN URLs had no <code>?token=</code> and opened with 401. The parser now scans backwards for the URL that actually carries a token.</li>
-<li><strong>Desktop app could not open the DeepSeek account QR page</strong>: WebView2 does not support <code>window.open</code>; the launcher now hands these links to the system browser, and OAuth callback completes normally.</li>
-<li><strong>Usage-stats balance</strong>: API Key is tried first, with DeepSeek account login as fallback. The balance card now works when only an account is signed in and no API Key is configured.</li>
+<li><strong>Some plugins failed to load entirely in the Web UI</strong>: the minified command-palette patch added in v1.0.50 produced an unbalanced branch statement. The browser threw a syntax error when loading that module, which also took down five other client plugins in the same batch (blank settings page, command palette errors). It now uses two separate, non-nested branches, and the launcher automatically detects and repairs the broken file left by the previous release on startup — no manual cache clearing needed.</li>
+<li><strong>The cleanup button freed nothing because it targeted the wrong pnpm cache</strong>: pnpm 11 no longer reads the <code>npm_config_store_dir</code> environment variable or <code>store-dir</code> from <code>.npmrc</code>. The real cache stayed in <code>runtime/pnpm-home/store</code> while the cleanup button emptied an unused folder. &quot;Clear update cache&quot; now targets the actual store location, so disk space is truly reclaimed. The store location itself is still chosen by pnpm and stays consistent with installed dependencies, so plugin install and removal are unaffected.</li>
+<li><strong>Error chips on the session rewind page were unreadable (red text on a red background)</strong>: error codes and the &quot;incomplete&quot; marker used dark red text on a solid red background, which was hard to read in both themes. They now use white text while keeping the red background as the warning signal.</li>
 </ul>
 <h3>Improvements</h3>
 <ul>
-<li>Clearer wording that distinguishes &quot;Clear Update Cache&quot; from &quot;Clear Version Backups&quot;.</li>
-<li>Bundled plugin peer dependencies synced to dsh 0.2.1-rc.2.</li>
+<li><strong>pip download cache moved off the system drive</strong>: every <code>pip install</code> now uses <code>runtime/pip-cache</code> instead of writing to <code>%LOCALAPPDATA%\pip\Cache</code>, so the portable folder can be moved or deleted without touching the system drive.</li>
+<li><strong>One cleanup button for all download caches</strong>: update staging, the npm cache, the pnpm content-addressable store (including the legacy location) and the pip cache are cleared together. All of them are safely rebuildable and none affects installed versions, plugins, sessions or login state.</li>
+<li><strong>Portable Node upgraded automatically to 24.22.3</strong>: dsh 0.2.3-alpha.2 and later require the 24.x line to be at least 24.22.3. The launcher now detects older versions at startup and upgrades them, so a core upgrade cannot leave the service unable to start.</li>
 </ul>
-<h3>Version Bump</h3>
+<h3>Version</h3>
 <ul>
-<li>GREEN_VERSION: 1.0.44 → 1.0.45</li>
+<li>GREEN_VERSION: 1.0.50 → 1.0.51</li>
 </ul>
-<h3>Upgrade Notes</h3>
+<h3>Upgrade notes</h3>
 <ul>
-<li>Green edition: overwrite install is sufficient; your settings and sessions are preserved.</li>
-<li>LAN mode: run the launcher as administrator once so the firewall rule can be created. Leaving Trusted Hosts empty auto-trusts all local LAN IPs.</li>
-<li>If you are still on an older dsh core, these changes remain compatible — no extra action needed.</li>
+<li>Overwrite the existing folder to upgrade; settings, plugins and sessions are preserved.</li>
+<li>Coming from v1.0.50: the first launch repairs the command-palette patch left by the previous release automatically.</li>
+<li>Low on disk space? Run &quot;Clear update cache&quot; once after upgrading to release the download cache accumulated in the old pnpm location.</li>
+<li>Note: caches outside the program folder (such as <code>%LOCALAPPDATA%\npm-cache</code> or a <code>.pnpm-store</code> at a drive root) belong to older versions or other projects. The launcher will not delete them on its own — remove them manually once you are sure nothing else uses them.</li>
 </ul></div>
   <div class="changelog-download">
-    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/download/v1.0.45/DSH-GreenPortable-v1.0.45.zip" target="_blank" rel="noopener" class="btn btn-primary">DSH-GreenPortable-v1.0.45.zip</a>
+    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/download/v1.0.51/DSH-GreenPortable-v1.0.51.zip" target="_blank" rel="noopener" class="btn btn-primary">DSH-GreenPortable-v1.0.51.zip</a>
   </div>
 </section>
-<section class="changelog-item" data-tag="v1.0.44" data-embedded="true">
+<section class="changelog-item" data-tag="v1.0.50" data-embedded="true">
   <header class="changelog-header">
-    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/tag/v1.0.44" target="_blank" rel="noopener" class="changelog-tag">v1.0.44</a>
-    <span class="changelog-date">2026-09-29</span>
+    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/tag/v1.0.50" target="_blank" rel="noopener" class="changelog-tag">v1.0.50</a>
+    <span class="changelog-date">2026-11-22</span>
   </header>
-  <div class="changelog-body"><p><a href="#cn-1.0.44" target="_blank" rel="noopener">中文</a> | <a href="#en-1.0.44" target="_blank" rel="noopener">English</a></p>
-<p>&lt;a id=&quot;cn-1.0.44&quot;&gt;&lt;/a&gt;</p>
-<p>&gt; 覆盖 8 个 commit / 26 个文件 / +2133 -98 行，上一版本是 v1.0.43</p>
+  <div class="changelog-body"><p><a href="#cn-1.0.50" target="_blank" rel="noopener">中文</a> | <a href="#en-1.0.50" target="_blank" rel="noopener">English</a></p>
+<p>&lt;a id=&quot;cn-1.0.50&quot;&gt;&lt;/a&gt;</p>
+<p>&gt; 覆盖 v1.0.49 之后的改动</p>
+<h3>修复</h3>
+<ul>
+<li><strong>升级到 dsh 0.2.3 后网页端免登录补丁失效</strong>：官方在 0.2.3 重写了认证入口的代码结构与缩进，旧补丁按原文匹配不到，启动器会静默跳过，导致浏览器打开后仍要求 token。现在同时识别 0.2.3 的新写法与 0.2.2 及更早的旧写法，关闭补丁时也按同样的顺序反向还原，不再留下半改状态。</li>
+<li><strong>命令目录预热退避在压缩产物上不生效</strong>：dsh 0.2.2-rc.5 与 0.2.3 把前端命令模块打包成了单行压缩代码，原来的多行锚点匹配不到，退避补丁一直静默失效（表现为命令面板偶发空白、需要手动刷新）。现在增加了压缩单行锚点，两种形态都能命中，同时保留原有的可读写法兼容。</li>
+<li><strong>启动时加载已退役的官方 bundle 报错</strong>：0.2.3 又移除了两个 agent-team 相关 bundle 与实验性日程 bundle，旧版清单没覆盖到，启动日志会刷出加载失败。退役清单已补齐，清理逻辑保持幂等。</li>
+<li><strong>worktree / 自定义工作区会话下，文件树与会话侧栏显示错目录</strong>：这两个插件原先只读请求头里的 cwd，遇到会话运行在独立 worktree 时会显示主仓库根目录。现在优先按会话解析实际的 workspaceRoot，取不到再逐级回退，普通会话行为不变。</li>
+<li><strong>会话回退在部分工具错误上会显示空错误码</strong>：有些工具返回的错误对象没有 <code>code</code> 字段，只带 <code>name</code>，原先会显示成空白。现在先取 <code>code</code>，缺失时用 <code>name</code> 兜底，最后才回退到通用错误码。</li>
+</ul>
+<h3>版本更新</h3>
+<ul>
+<li>GREEN_VERSION: 1.0.49 → 1.0.50</li>
+</ul>
+<h3>升级建议</h3>
+<ul>
+<li>绿色版覆盖安装即可，已有设置与会话不受影响。</li>
+<li>已经手动升级到 dsh 0.2.3 的用户：网页端免登录、命令面板退避补丁都会在下次启动时自动生效，无需重新打补丁。</li>
+<li>继续停留在 dsh 0.2.2 / 0.2.2-rc.5 的用户：本次改动对旧版本同样兼容，可以直接覆盖升级。</li>
+</ul>
+<p>&lt;a id=&quot;en-1.0.50&quot;&gt;&lt;/a&gt;</p>
+<p>&gt; Covers the changes since v1.0.49</p>
+<h3>Fixes</h3>
+<ul>
+<li><strong>Web UI token bypass stopped working after upgrading to dsh 0.2.3</strong>: dsh 0.2.3 rewrote the authentication entry point, so the old anchor text no longer matched and the launcher silently skipped the patch — opening the browser still asked for a token. Both the 0.2.3 layout and the 0.2.2-and-earlier layout are now recognized, and disabling the patch reverses them in the same order so no half-patched state is left behind.</li>
+<li><strong>Command directory warm-up backoff did not apply to minified builds</strong>: dsh 0.2.2-rc.5 and 0.2.3 ship the frontend command module as a single minified line, which the previous multi-line anchor could not match. The backoff patch had been silently inactive (visible as an occasionally blank command palette that needed a manual refresh). A minified anchor has been added; both forms now match, and the readable form is still supported.</li>
+<li><strong>Startup errors from retired official bundles</strong>: 0.2.3 removed two agent-team bundles and the experimental schedule bundle, which the old list did not cover, so the startup log filled with load failures. The retired list is updated and the cleanup stays idempotent.</li>
+<li><strong>File tree and session sidebar showed the wrong folder in worktree / custom-workspace sessions</strong>: both plugins used to read only the cwd from the request header, which points at the main repository root when a session runs in its own worktree. They now resolve the session's actual workspaceRoot first and fall back step by step, so regular sessions behave exactly as before.</li>
+<li><strong>Session rewind showed an empty error code for some tool failures</strong>: some tools return errors with only a <code>name</code> field and no <code>code</code>, which used to render as blank. The code is now taken from <code>code</code> first, then <code>name</code>, and finally a generic fallback.</li>
+</ul>
+<h3>Version</h3>
+<ul>
+<li>GREEN_VERSION: 1.0.49 → 1.0.50</li>
+</ul>
+<h3>Upgrade notes</h3>
+<ul>
+<li>Overwrite the existing folder to upgrade; settings and sessions are preserved.</li>
+<li>Already on dsh 0.2.3: the web token bypass and command palette backoff take effect on the next launch — no need to re-apply patches manually.</li>
+<li>Still on dsh 0.2.2 / 0.2.2-rc.5: these changes remain compatible with the older versions, so you can upgrade directly.</li>
+</ul></div>
+  <div class="changelog-download">
+    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/download/v1.0.50/DSH-GreenPortable-v1.0.50.zip" target="_blank" rel="noopener" class="btn btn-primary">DSH-GreenPortable-v1.0.50.zip</a>
+  </div>
+</section>
+<section class="changelog-item" data-tag="v1.0.49" data-embedded="true">
+  <header class="changelog-header">
+    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/tag/v1.0.49" target="_blank" rel="noopener" class="changelog-tag">v1.0.49</a>
+    <span class="changelog-date">2026-11-11</span>
+  </header>
+  <div class="changelog-body"><p><a href="#cn-1.0.49" target="_blank" rel="noopener">中文</a> | <a href="#en-1.0.49" target="_blank" rel="noopener">English</a></p>
+<p>&lt;a id=&quot;cn-1.0.49&quot;&gt;&lt;/a&gt;</p>
+<p>&gt; 覆盖 v1.0.48 之后的 4 个功能提交</p>
 <h3>新增功能</h3>
 <ul>
-<li><strong>官方右侧栏增强插件（dsh-sidebar-extend）</strong>：不再自建第二列侧栏外壳，改为注册官方右侧栏 tab 类型。以 extension 档接管官方内置文件树（支持任意路径上溯浏览 / 路径框跳转 / 右键 @引用·编辑·另存为·复制路径），并新增官方没有的「文本编辑」tab 类型。折叠 / 分栏 / 浮窗 / 全屏 / 按会话持久化布局全部由官方容器负责。<strong>默认启用</strong>。</li>
-<li><strong>内置插件 <code>launcher.defaultDisabled</code> 标记</strong>：插件可在 package.json 声明 <code>&quot;launcher&quot;: { &quot;defaultDisabled&quot;: true }</code>，绿色版第一次安装该插件时自动加入停用列表。已用于旧版侧栏（默认停用，插件管理界面手动启用）。</li>
+<li><strong>观星（背景影画）新增播放模式</strong>：不循环 / 单曲循环 / 顺序循环 / 随机播放。试播与播放清单走同一套模式，切歌、播完自动续播行为一致；旧版的「循环」开关会自动迁移为新模式，不需要重新设置。</li>
+<li><strong>观星支持失效项处理</strong>：清单里的文件被移动、改名或删除后，播放失败会在状态栏提示具体文件名，该行置灰并加删除线；清单项会先在自己的媒体目录内按同名（能校验体积时要求同体积）自动找回一次，换目录或挪子文件夹也能恢复；仍然失败时可一键「清理失效项」，只动失效条目，不影响其余清单。</li>
 </ul>
 <h3>修复</h3>
 <ul>
-<li><strong>模态对话框持有 <code>grab_set()</code> 时最小化再点任务栏图标无反应</strong>：绿色版检查更新、安装环境等操作会弹出模态对话框；Windows 下这种对话框会吞掉 <code>SC_RESTORE</code> 消息。修复方案：弹框前先恢复主窗口 + 对话框统一登记显式提升显示层级 + 包装原生 messagebox 走同一恢复逻辑。</li>
-<li><strong>dsh-file-browser / dsh-media-background 浮动弹窗与官方右栏互相遮挡</strong>：改读官方 <code>data-sidebar-right-*</code> 属性计算避让空间，修复后弹窗能正确避开官方右栏容器。</li>
+<li><strong>观星在桌面端不自动播放、点清单项没反应</strong>：桌面壳（WebView2）会拒绝没有用户手势的未静音自动播放。现在被拒时先静音播放，首次点击或按键后自动恢复声音；播放失败不再被静默吞掉，状态栏会明示原因。</li>
+<li><strong>Ollama「一键接入」在 dsh 0.2.2 上返回 HTTP 400</strong>：官方在 0.2.2 移除了 <code>settings.get</code> 读取接口，旧调用抛异常后被压成无内容的 400，界面只显示&quot;一键接入失败: HTTP 400&quot;。现在新旧接口双兼容，读取失败也会把真实错误显示出来，不再白屏。</li>
+<li><strong>插件在 dsh 升级后可能装不上</strong>：内置插件的 peer 依赖原先钉死在具体 dsh 预览版本上，宿主升级后会解析失败。现在改为通配/范围声明，启动器的自动同步也不再改写 peer 版本。</li>
 </ul>
-<h3>技术架构</h3>
+<h3>优化</h3>
 <ul>
-<li><strong>侧栏插件重构</strong>：原 dsh-sidebar-lite 自建第二列侧栏（注入 <code>document.body</code> portal + <code>#root</code> 的 <code>margin-right</code> 硬让位），折叠/分栏/浮窗全靠自研，且与官方 header、下载按钮、分栏打架。重构后作为官方右侧栏（<code>dsh-client-ui-sidebar-right</code>）的 tab 类型提供者：① <code>ctx.sidebarRightTabs.register({ kind: &quot;files&quot;, priority: &quot;extension&quot; })</code> 接管文件树；② 注册 <code>sidebar.right.pane.tab</code> 插槽注入正文。官方容器已内置浏览器、终端、预览 tab，不再重复实现。</li>
-</ul>
-<h3>版本更新</h3>
-<ul>
-<li>GREEN_VERSION: 1.0.43 → 1.0.44</li>
-</ul>
-<h3>升级建议</h3>
-<ul>
-<li>绿色版覆盖安装即可；侧边栏插件为默认启用，旧版 dsh-sidebar-lite 已恢复但默认停用（需对比测试可在插件管理界面手动启用）。</li>
-<li>绿色版 zip 内含插件已自动同步到 DSH 0.2.0-rc.2 核心依赖。</li>
-</ul>
-<p>&lt;a id=&quot;en-1.0.44&quot;&gt;&lt;/a&gt;</p>
-<p>&gt; Covers 8 commits / 26 files / +2133 -98 lines, previous version v1.0.43</p>
-<h3>New Features</h3>
-<ul>
-<li><strong>Official sidebar-right tab type plugin (dsh-sidebar-extend)</strong>: Instead of self-building a second sidebar shell, this plugin registers as a tab type provider for the official right sidebar. It takes over the official file tree with <code>priority: &quot;extension&quot;</code> (free browsing anywhere / path box / right-click @reference, edit, save-as, copy path) and adds a new text-editing tab type that the official sidebar does not have. Fold, split, float, fullscreen, and per-session layout persistence are all handled by the official container. <strong>Enabled by default</strong>.</li>
-<li><strong><code>launcher.defaultDisabled</code> flag for bundled plugins</strong>: Plugins can declare <code>&quot;launcher&quot;: { &quot;defaultDisabled&quot;: true }</code> in their package.json. When the green launcher installs the plugin for the first time, it automatically adds it to the disabled list. Used by the legacy sidebar plugin (disabled by default — manual enable via Plugin Manager).</li>
-</ul>
-<h3>Bug Fixes</h3>
-<ul>
-<li><strong>Modal dialog with <code>grab_set()</code> does not restore after minimize + taskbar click</strong>: The launcher shows modal dialogs during update checks, environment installation, etc. On Windows these dialogs swallow <code>SC_RESTORE</code> messages, causing the main window to stay hidden forever when the user clicks the taskbar icon. Fixed by: (1) restoring the main window before showing any modal, (2) registering each dialog and explicitly raising it, (3) wrapping the native tkinter <code>messagebox</code> to go through the same restore path.</li>
-<li><strong>Floating popups from dsh-file-browser / dsh-media-background overlap the official right sidebar</strong>: Fixed by reading the official <code>data-sidebar-right-*</code> attributes for proper offset calculation.</li>
-</ul>
-<h3>Technical Architecture</h3>
-<ul>
-<li><strong>Sidebar plugin refactor</strong>: The old dsh-sidebar-lite injected a second sidebar column (portal on <code>document.body</code> + <code>#root margin-right</code> hard shift), with self-built fold/split/float logic that always conflicted with the official header, download button, and split panels. Refactored as an official right-sidebar (<code>dsh-client-ui-sidebar-right</code>) tab type provider: ① <code>ctx.sidebarRightTabs.register({ kind: &quot;files&quot;, priority: &quot;extension&quot; })</code> takes over the file tree; ② registers to <code>sidebar.right.pane.tab</code> slot for content injection. The official sidebar already provides browser, terminal, and preview tabs — no need to reimplement.</li>
-</ul>
-<h3>Version Bump</h3>
-<ul>
-<li>GREEN_VERSION: 1.0.43 → 1.0.44</li>
-</ul>
-<h3>Upgrade Notes</h3>
-<ul>
-<li>Green edition: overwrite install is sufficient.</li>
-<li>The new sidebar plugin is enabled by default. The legacy dsh-sidebar-lite is preserved but disabled — enable manually via Plugin Manager if you want to compare.</li>
-<li>Bundled plugins auto-synced to DSH 0.2.0-rc.2 core dependencies in this release.</li>
-</ul></div>
-  <div class="changelog-download">
-    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/download/v1.0.44/DSH-GreenPortable-v1.0.44.zip" target="_blank" rel="noopener" class="btn btn-primary">DSH-GreenPortable-v1.0.44.zip</a>
-  </div>
-</section>
-<section class="changelog-item" data-tag="v1.0.43" data-embedded="true">
-  <header class="changelog-header">
-    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/tag/v1.0.43" target="_blank" rel="noopener" class="changelog-tag">v1.0.43</a>
-    <span class="changelog-date">2026-09-24</span>
-  </header>
-  <div class="changelog-body"><p><a href="#cn-1.0.43" target="_blank" rel="noopener">中文</a> | <a href="#en-1.0.43" target="_blank" rel="noopener">English</a></p>
-<p>&lt;a id=&quot;cn-1.0.43&quot;&gt;&lt;/a&gt;</p>
-<p>&gt; 覆盖 3 个 commit / 12 个文件 / +69 -264 行, 上一版本是 v1.0.42。</p>
-<h3>修复</h3>
-<ul>
-<li><strong>修正 dsh-rules README 的默认值错误（直接影响使用判断）</strong>: 文档写 <code>enabled: true</code>（排查步骤也说&quot;确认 <code>enabled: true</code>&quot;），但代码默认是 <strong><code>false</code></strong> —— 规则会占 system prompt token，故默认关闭。照旧文档，用户会以为规则已生效、而实际没生效却查不出原因。已改为准确说明，并补上&quot;在 WebUI 开关里打开&quot;</li>
-<li><strong>修正 dsh-session-import README 的接口名错误</strong>: 文档写的路由前缀是 <code>session-import</code>、守卫头是 <code>X-DSH-Session-Import</code>，代码实际是 <strong><code>session-transfer</code></strong> 前缀 + <code>X-DSH-Session-Transfer: 1</code>。按旧文档做二次开发或排查会直接 404 / 403</li>
-<li><strong>修正 dsh-memory README 的多处不符</strong>: ① 文档说&quot;每次请求前自动注入最近 <strong>4</strong> 条&quot;、&quot;<code>autoRecall: true</code>&quot; —— 代码实际默认 <strong><code>false</code></strong>、条数 <strong>6</strong>；② 文档说注册 <strong>5</strong> 个路由 —— 实际 <strong>6</strong> 个（补上 <code>/__dsh/memory/config</code>）；③ WebUI 的<strong>三个开关</strong>（自动记录 / 自动注入 / 跨会话加载）文档未提及；④ 配置块补上 v3.1 / v4 新增字段（<code>autoRemember</code>、<code>crossSessionRecall</code>、<code>assistantMessage</code>、<code>toolResult</code>、<code>useSummarize</code>）</li>
-</ul>
-<h3>内部改动（无功能变化）</h3>
-<ul>
-<li>清理 <strong>7 处零引用死代码</strong>（共 250 行）：dsh-file-browser 与 dsh-sidebar-lite 里「@ 文件引用」功能的<strong>旧版兼容实现</strong>（<code>insertReferenceIntoInputCompat</code>、<code>formatMention</code> 等）—— 该功能现已迁移到官方 <code>slash/input-insert-reference</code> 事件管线，旧兼容函数废弃但一直没删；另有 dsh-usage-stats 里一个未被调用的解码函数</li>
-<li>其余 <strong>7 份插件 README</strong> 已逐份核对（路由表、配置默认值、工具清单、tools/ 脚本），与代码一致</li>
-<li><code>_heal_after_core_upgrade</code> 的 docstring 异常语义描述改为与代码一致（原表述偏乐观，会误导维护者）</li>
+<li><strong>内置插件更新更可靠</strong>：除了&quot;绿色版更新&quot;和&quot;版本号变化&quot;，现在只改插件源码也会触发一次同步（打开插件管理或启动时），不再出现&quot;插件改了但运行副本还是旧的&quot;。</li>
 </ul>
 <h3>版本更新</h3>
 <ul>
-<li>GREEN_VERSION: 1.0.42 → 1.0.43</li>
+<li>GREEN_VERSION: 1.0.48 → 1.0.49</li>
 </ul>
 <h3>升级建议</h3>
 <ul>
-<li>绿色版覆盖安装即可</li>
-<li><strong>如果你在用 dsh-rules</strong>（用户规则注入）：请到「设置 → 规则」确认开关是否已打开 —— 它默认是关闭的，若此前照文档以为&quot;已生效&quot;，实际并未注入</li>
+<li>绿色版覆盖安装即可，已有设置与会话不受影响。</li>
+<li>正在使用 dsh 0.2.2 预览版的用户：Ollama 面板与插件安装/更新都恢复正常，无需额外操作。</li>
+<li>观星插件的旧「循环」设置会自动迁移，若之前清单里有失效文件，可在面板里点「清理失效项」整理。</li>
 </ul>
-<p>&lt;a id=&quot;en-1.0.43&quot;&gt;&lt;/a&gt;</p>
-<p>&gt; Covers 3 commits / 12 files / +69 -264 lines, previous version is v1.0.42.</p>
-<h3>Bug Fixes</h3>
+<p>&lt;a id=&quot;en-1.0.49&quot;&gt;&lt;/a&gt;</p>
+<p>&gt; Covers the 4 functional commits since v1.0.48</p>
+<h3>New features</h3>
 <ul>
-<li><strong>Fixed a wrong default in dsh-rules README (directly affects usage judgment)</strong>: the doc said <code>enabled: true</code> (the troubleshooting steps also said &quot;confirm <code>enabled: true</code>&quot;), but the code default is <strong><code>false</code></strong> — rules consume system prompt tokens, so they are off by default. Following the old doc, users would assume their rules were active when they actually were not, with no clue why. Now accurately documented, with a note to enable it via the WebUI switch</li>
-<li><strong>Fixed wrong interface names in dsh-session-import README</strong>: the doc listed the route prefix <code>session-import</code> and guard header <code>X-DSH-Session-Import</code>, while the code actually uses the <strong><code>session-transfer</code></strong> prefix + <code>X-DSH-Session-Transfer: 1</code>. Following the old doc would result in 404 / 403</li>
-<li><strong>Fixed several mismatches in dsh-memory README</strong>: ① the doc said &quot;auto-injects the latest <strong>4</strong> memories before each request&quot; and <code>autoRecall: true</code> — the code default is <strong><code>false</code></strong> with limit <strong>6</strong>; ② the doc said <strong>5</strong> routes were registered — actually <strong>6</strong> (added <code>/__dsh/memory/config</code>); ③ the WebUI's <strong>three switches</strong> (auto-record / auto-inject / cross-session) were undocumented; ④ the config block now includes the v3.1 / v4 fields (<code>autoRemember</code>, <code>crossSessionRecall</code>, <code>assistantMessage</code>, <code>toolResult</code>, <code>useSummarize</code>)</li>
+<li><strong>Playback modes for Stargazer (background video)</strong>: no repeat / repeat one / repeat all / shuffle. Preview playback and the playlist share the same mode, so manual skipping and auto-advance behave consistently. The old &quot;loop&quot; toggle is migrated to the new setting automatically — no reconfiguration needed.</li>
+<li><strong>Stargazer now handles missing media</strong>: if a file in the playlist was moved, renamed, or deleted, playback failure names the file, greys out the row, and shows a &quot;Clean up missing items&quot; action. Playlist entries first try one automatic recovery inside their own media folder (matching by file name, and by size when it is known), which covers moving files or renaming subfolders. Only the broken entries are removed.</li>
 </ul>
-<h3>Internal Changes (no behavior change)</h3>
+<h3>Fixes</h3>
 <ul>
-<li>Removed <strong>7 dead functions</strong> (250 lines) that were never called: the <strong>legacy compatibility implementations</strong> of the &quot;@ file reference&quot; feature in dsh-file-browser and dsh-sidebar-lite (<code>insertReferenceIntoInputCompat</code>, <code>formatMention</code>, and friends) — the feature now goes through the official <code>slash/input-insert-reference</code> event pipeline, but the old helpers had been left behind; plus one unused decoder in dsh-usage-stats</li>
-<li>The other <strong>7 plugin READMEs</strong> were verified one by one (route tables, config defaults, tool lists, tools/ scripts) and match the code</li>
-<li>The <code>_heal_after_core_upgrade</code> docstring's exception semantics were corrected to match the code (the old wording was overly optimistic and could mislead maintainers)</li>
+<li><strong>Stargazer would not autoplay in the desktop window, and playlist clicks did nothing</strong>: the desktop shell (WebView2) blocks unmuted autoplay without a user gesture. Playback now retries muted and restores audio on the first click or keypress. Failures are no longer swallowed silently — the status bar explains what went wrong.</li>
+<li><strong>Ollama &quot;one-click connect&quot; returned HTTP 400 on dsh 0.2.2</strong>: dsh 0.2.2 removed the <code>settings.get</code> read API. The old call threw, and the error was flattened into an empty 400 response, so the panel only showed &quot;connect failed: HTTP 400&quot;. The plugin now supports both the old and new APIs, and reports the real error instead of a blank failure.</li>
+<li><strong>Plugins could fail to install after a dsh upgrade</strong>: bundled plugins pinned their peer dependencies to an exact dsh prerelease, which no longer resolves once the host moves on. Peer declarations are now wildcard/range based, and the launcher's automatic sync no longer rewrites them.</li>
 </ul>
-<h3>Version Bump</h3>
+<h3>Improvements</h3>
 <ul>
-<li>GREEN_VERSION: 1.0.42 → 1.0.43</li>
+<li><strong>More reliable bundled plugin updates</strong>: besides &quot;green build updated&quot; and &quot;version number changed&quot;, editing a plugin's source now also triggers a sync on startup or when the plugin manager opens, so the running copy no longer stays on an old version.</li>
 </ul>
-<h3>Upgrade Notes</h3>
+<h3>Version</h3>
 <ul>
-<li>Green edition: overwrite install is sufficient</li>
-<li><strong>If you use dsh-rules</strong> (user-rule injection): please check whether the switch is enabled under Settings → Rules — it is off by default, so if you assumed it was active based on the old doc, your rules were not being injected</li>
+<li>GREEN_VERSION: 1.0.48 → 1.0.49</li>
+</ul>
+<h3>Upgrade notes</h3>
+<ul>
+<li>Overwrite the existing folder to upgrade; settings and sessions are preserved.</li>
+<li>Users already on a dsh 0.2.2 preview build: the Ollama panel and plugin install/update work again with no extra steps.</li>
+<li>Stargazer's previous &quot;loop&quot; setting is migrated automatically. If your playlist contains missing files, use &quot;Clean up missing items&quot; in the panel.</li>
 </ul></div>
   <div class="changelog-download">
-    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/download/v1.0.43/DSH-GreenPortable-v1.0.43.zip" target="_blank" rel="noopener" class="btn btn-primary">DSH-GreenPortable-v1.0.43.zip</a>
-  </div>
-</section>
-<section class="changelog-item" data-tag="v1.0.42" data-embedded="true">
-  <header class="changelog-header">
-    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/tag/v1.0.42" target="_blank" rel="noopener" class="changelog-tag">v1.0.42</a>
-    <span class="changelog-date">2026-09-23</span>
-  </header>
-  <div class="changelog-body"><p><a href="#cn-1.0.42" target="_blank" rel="noopener">中文</a> | <a href="#en-1.0.42" target="_blank" rel="noopener">English</a></p>
-<p>&lt;a id=&quot;cn-1.0.42&quot;&gt;&lt;/a&gt;</p>
-<p>&gt; 覆盖 4 个 commit / 12 个文件 / +171 -168 行, 上一版本是 v1.0.41。</p>
-<h3>新增功能</h3>
-<ul>
-<li><strong>支持 DSH v0.1.7 的语言设置新机制</strong>: 官方 v0.1.7 起废弃了 <code>settings.yaml</code> 的 <code>locale.preference</code> 字段, 改用 Cordis patch 机制。启动器 <code>_apply_language_preference()</code> 已改为写 <code>profile/cordis.patch.yml</code> 的 locale patch entry (<code>id=locale</code>, <code>config.preference</code>), 用 PyYAML 安全解析、保留文件原有前导注释、并与官方原生 patch 共存</li>
-<li>影响面: 旧版启动器配 DSH v0.1.7 时语言偏好不会生效, 本次一并解决</li>
-<li><strong>PyYAML 缺失兜底</strong>: 内置 Python 已装 PyYAML; EXE 打包版若漏收集, 现在只记日志不崩主流程</li>
-</ul>
-<h3>内部改动 (对外行为无变化)</h3>
-<ul>
-<li>删除 76 行零引用死代码: <code>_npm_view</code> / <code>_write_i18n_bridge_to_plugins</code> / <code>switch_src</code> / <code>_tray_log</code> 及其 11 处调用等</li>
-<li>删除 3 条废弃 i18n 词条 (<code>green_update.detected_title</code> / <code>detected_msg</code> / <code>failed_title</code>) 与无效配置键 <code>dsh_heap_limit_mb</code></li>
-<li><strong>不再往程序根目录写 <code>tray_menu.log</code></strong>: 该托盘诊断日志属调试期临时产物, 已整体移除 (此前每次托盘操作都会追加写该文件)</li>
-<li>内置插件 <code>dsh-memory</code> / <code>dsh-session-rewind</code> 的 <code>@deepseek-ai/*</code> 依赖同步到宿主版本 (0.1.7-rc.1)</li>
-<li>两个 exe 已重建</li>
-</ul>
-<h3>版本更新</h3>
-<ul>
-<li>GREEN_VERSION: 1.0.41 → 1.0.42</li>
-</ul>
-<h3>升级建议</h3>
-<ul>
-<li>绿色版覆盖安装即可</li>
-<li>若你曾手动在 <code>settings.yaml</code> 里配过语言偏好, 升级 dsh 到 v0.1.7 后启动器会自动迁移到 <code>cordis.patch.yml</code>, 无需手动处理</li>
-</ul>
-<p>&lt;a id=&quot;en-1.0.42&quot;&gt;&lt;/a&gt;</p>
-<p>&gt; Covers 4 commits / 12 files / +171 -168 lines, previous version is v1.0.41.</p>
-<h3>New Features</h3>
-<ul>
-<li><strong>Support for DSH v0.1.7's new language settings mechanism</strong>: DSH v0.1.7 deprecated the <code>locale.preference</code> field in <code>settings.yaml</code> in favor of the Cordis patch mechanism. The launcher's <code>_apply_language_preference()</code> now writes a locale patch entry (<code>id=locale</code>, <code>config.preference</code>) into <code>profile/cordis.patch.yml</code>, using safe PyYAML parsing, preserving the file's leading comments, and coexisting with official native patches</li>
-<li>Impact: with the older launcher running DSH v0.1.7, the language preference would not take effect — resolved in this release</li>
-<li><strong>PyYAML-missing fallback</strong>: The bundled Python already ships PyYAML; if a packaged EXE fails to collect it, the launcher now only logs a warning instead of crashing the main flow</li>
-</ul>
-<h3>Internal Changes (no user-visible behavior change)</h3>
-<ul>
-<li>Removed 76 lines of zero-reference dead code: <code>_npm_view</code> / <code>_write_i18n_bridge_to_plugins</code> / <code>switch_src</code> / <code>_tray_log</code> and its 11 call sites, etc.</li>
-<li>Removed 3 obsolete i18n entries (<code>green_update.detected_title</code> / <code>detected_msg</code> / <code>failed_title</code>) and the unused config key <code>dsh_heap_limit_mb</code></li>
-<li><strong>No longer writes <code>tray_menu.log</code> into the program root</strong>: this tray diagnostic log was a temporary artifact from tray debugging and has been removed entirely (previously every tray action appended to it)</li>
-<li>Bundled plugins <code>dsh-memory</code> / <code>dsh-session-rewind</code> have their <code>@deepseek-ai/*</code> dependencies synced to the host version (0.1.7-rc.1)</li>
-<li>Both EXEs rebuilt</li>
-</ul>
-<h3>Version Bump</h3>
-<ul>
-<li>GREEN_VERSION: 1.0.41 → 1.0.42</li>
-</ul>
-<h3>Upgrade Notes</h3>
-<ul>
-<li>Green edition: overwrite install is sufficient</li>
-<li>If you manually configured a language preference in <code>settings.yaml</code>, the launcher migrates it to <code>cordis.patch.yml</code> automatically after upgrading DSH to v0.1.7 — no manual action needed</li>
-</ul></div>
-  <div class="changelog-download">
-    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/download/v1.0.42/DSH-GreenPortable-v1.0.42.zip" target="_blank" rel="noopener" class="btn btn-primary">DSH-GreenPortable-v1.0.42.zip</a>
+    <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen/releases/download/v1.0.49/DSH-GreenPortable-v1.0.49.zip" target="_blank" rel="noopener" class="btn btn-primary">DSH-GreenPortable-v1.0.49.zip</a>
   </div>
 </section>
 </div>
@@ -393,6 +344,6 @@
       <a href="https://github.com/LiuJunheng/DeepSeekHarnessGreen" target="_blank" rel="noopener">GitHub</a>
     </div>
   </footer>
-  <script src="../assets/app.js?v=3.12" defer></script>
+  <script src="../assets/app.js?v=3.13" defer></script>
 </body>
 </html>
