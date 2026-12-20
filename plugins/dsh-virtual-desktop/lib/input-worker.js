@@ -7,6 +7,7 @@
  *   drag   鼠标拖动(左键)
  *   text   文本输入(按 UTF-8 发送 WM_CHAR)
  *   key    按键(Backspace/Enter/Tab/方向键等，支持修饰键)
+ *   restore 恢复隐藏桌面内已最小化的窗口(按窗口句柄发送 SC_RESTORE)
  *
  * 宿主与包装器之间使用简单的制表符分隔行协议:
  *   请求: id \t action \t args...
@@ -51,6 +52,9 @@ function serializeCommand(requestId, command) {
   }
   if (action === 'key') {
     return [requestId, 'key', String(command.key), (command.modifiers || []).join(',')].join('\t')
+  }
+  if (action === 'restore') {
+    return [requestId, 'restore', String(command.windowId)].join('\t')
   }
   throw new Error('未知的人工接管输入动作: ' + String(action))
 }

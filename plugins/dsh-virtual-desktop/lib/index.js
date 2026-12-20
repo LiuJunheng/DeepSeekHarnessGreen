@@ -12,8 +12,8 @@
  */
 import '@deepseek-ai/dsh-system-prompt'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Schema from '@deepseek-ai/schemastery'
 import { installCua } from '@deepseek-ai/dsh-cua'
@@ -22,6 +22,7 @@ import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guid
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { captureDesktopSnapshot, WindowsVirtualDesktopRuntime } from './windows-runtime.js'
 import { VirtualDesktopInputWorker } from './input-worker.js'
+import { resolveBackend } from './backend.js'
 
 /** Cordis 插件身份与依赖服务（与官方 dsh-cua-windows 提供方保持一致）。 */
 export const name = 'dsh-virtual-desktop'
@@ -31,6 +32,12 @@ export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'ag
 function defaultDesktopName() {
   const configured = process.env.DSH_VD_DESKTOP_NAME
   return configured && configured.trim().length > 0 ? configured.trim() : 'DSH-VirtualDesktop'
+}
+
+/** 默认后端 id（可由环境变量 DSH_VD_BACKEND 或插件配置覆盖；未实现的后端会回退隐藏桌面）。 */
+function defaultBackendName() {
+  const configured = process.env.DSH_VD_BACKEND
+  return configured && configured.trim().length > 0 ? configured.trim() : 'hidden-desktop'
 }
 
 /** 与官方 Windows 提供方一致的输入空隙默认策略（helper hello 配置需要完整字段）。 */
@@ -76,6 +83,7 @@ export const Config = Schema.object({
   maxDiffNotifications: Schema.number().step(1).min(1).max(1000).default(50),
   inputGap: InputGapConfig,
   desktopName: Schema.string().min(1).default(defaultDesktopName()),
+  backend: Schema.string().default(defaultBackendName()),
   wrapperPath: Schema.string(),
 })
 
@@ -146,10 +154,69 @@ function resolveRealHelperPath(configuredPath) {
   return null
 }
 
-/** 调用包装器 --launch，把目标可执行文件启动到虚拟桌面。 */
+/** 虚拟桌面运行时可写临时目录（与浏览器独立用户数据目录、兼容性配置副本共用）。 */
+function resolveVirtualDesktopTemporaryRoot() {
+  const dshHome = process.env.DSH_HOME && process.env.DSH_HOME.trim().length > 0 ? process.env.DSH_HOME.trim() : ''
+  return dshHome.length > 0 ? resolve(dshHome, '..', 'tmp') : join(process.cwd(), 'runtime', 'tmp')
+}
+
+/**
+ * 应用兼容性启动参数:
+ * 部分应用默认使用 OpenGL 等 GPU 独占渲染，在隐藏桌面里 PrintWindow 只能抓到黑屏。
+ * 已知 PPSSPP 便携版支持 --config=<配置副本> + --graphics=directx11 强制 Direct3D 11:
+ * 这里把用户的 ppsspp.ini 复制到 runtime/tmp/vd-compat/ 作为临时配置再启动，
+ * 既不改动用户原 ppsspp.ini（避免影响主桌面使用），也让隐藏桌面预览能抓到完整界面。
+ * 用户已显式传入 --graphics / --config / --appendconfig，或原配置已是 Direct3D 11 时不覆盖。
+ */
+function prepareCompatibilityLaunch(executablePath, extraArguments) {
+  const executableName = basename(executablePath).toLowerCase()
+  if (!/^ppssppwindows(64)?(arm64)?\.exe$/.test(executableName)) {
+    return { arguments: extraArguments, compatibilityProfile: '' }
+  }
+  for (let index = 0; index < extraArguments.length; index++) {
+    const argumentText = String(extraArguments[index]).trim().toLowerCase()
+    if (argumentText === '--graphics' || argumentText.startsWith('--graphics=')
+      || argumentText === '--config' || argumentText.startsWith('--config=')
+      || argumentText === '--appendconfig' || argumentText.startsWith('--appendconfig=')) {
+      return { arguments: extraArguments, compatibilityProfile: '' }
+    }
+  }
+  const sourceConfigPath = join(dirname(executablePath), 'memstick', 'PSP', 'SYSTEM', 'ppsspp.ini')
+  if (!existsSync(sourceConfigPath)) {
+    return { arguments: extraArguments, compatibilityProfile: '' }
+  }
+  let configText = ''
+  try {
+    configText = readFileSync(sourceConfigPath, 'utf8')
+  } catch (readError) {
+    return { arguments: extraArguments, compatibilityProfile: '' }
+  }
+  if (configText.charCodeAt(0) === 0xFEFF) {
+    configText = configText.slice(1)
+  }
+  if (/^GraphicsBackend\s*=\s*2(\s|\(|$)/m.test(configText)) {
+    return { arguments: extraArguments, compatibilityProfile: '' }
+  }
+  try {
+    const compatibilityDirectory = join(resolveVirtualDesktopTemporaryRoot(), 'vd-compat')
+    mkdirSync(compatibilityDirectory, { recursive: true })
+    const compatibilityConfigPath = join(compatibilityDirectory, 'ppsspp-direct3d11.ini')
+    // 写入 BOM + UTF-8 副本: PPSSPP 退出时把运行时设置写回该副本，不触碰用户原 ppsspp.ini。
+    writeFileSync(compatibilityConfigPath, '\uFEFF' + configText, 'utf8')
+    return {
+      arguments: [...extraArguments, '--config=' + compatibilityConfigPath, '--graphics=directx11'],
+      compatibilityProfile: 'ppsspp-direct3d11',
+    }
+  } catch (writeError) {
+    return { arguments: extraArguments, compatibilityProfile: '' }
+  }
+}
+
+/** 调用包装器 --launch，把目标可执行文件启动到虚拟桌面（自动附加已知兼容性启动配置）。 */
 function launchVirtualDesktopApplication(wrapperPath, realHelperPath, desktopName, executablePath, extraArguments) {
+  const compatibility = prepareCompatibilityLaunch(executablePath, extraArguments)
   return new Promise((resolvePromise, rejectPromise) => {
-    execFile(wrapperPath, ['--launch', executablePath, ...extraArguments], {
+    execFile(wrapperPath, ['--launch', executablePath, ...compatibility.arguments], {
       env: {
         ...process.env,
         DSH_VD_REAL_HELPER: realHelperPath,
@@ -167,7 +234,7 @@ function launchVirtualDesktopApplication(wrapperPath, realHelperPath, desktopNam
         payload = null
       }
       if (payload && payload.ok === true) {
-        resolvePromise(payload)
+        resolvePromise({ ...payload, compatibilityProfile: compatibility.compatibilityProfile })
         return
       }
       const reason = payload && payload.error
@@ -233,11 +300,7 @@ const LAUNCH_PRESET_NAMES = new Set(['chrome', 'edge', 'notepad'])
 
 /** 浏览器预设使用独立用户数据目录，避免与主桌面已运行的浏览器共享进程，导致窗口开回主桌面。 */
 function resolveBrowserProfileDirectory(presetName) {
-  const dshHome = process.env.DSH_HOME && process.env.DSH_HOME.trim().length > 0 ? process.env.DSH_HOME.trim() : ''
-  const temporaryRoot = dshHome.length > 0
-    ? resolve(dshHome, '..', 'tmp')
-    : join(process.cwd(), 'runtime', 'tmp')
-  const profileDirectory = join(temporaryRoot, 'vd-browser-profile-' + presetName)
+  const profileDirectory = join(resolveVirtualDesktopTemporaryRoot(), 'vd-browser-profile-' + presetName)
   try {
     mkdirSync(profileDirectory, { recursive: true })
   } catch (_error) {
@@ -514,6 +577,18 @@ function normalizeInputCommand(payload) {
       modifiers: normalizeModifiers(payload.modifiers),
     }
   }
+  if (action === 'restore') {
+    let windowId = ''
+    if (typeof payload.windowId === 'string') {
+      windowId = payload.windowId.trim()
+    } else if (typeof payload.windowId === 'number' && Number.isFinite(payload.windowId)) {
+      windowId = String(Math.round(payload.windowId))
+    }
+    if (!/^[0-9]{1,20}$/.test(windowId)) {
+      throw new Error('要恢复的窗口标识无效')
+    }
+    return { action: 'restore', windowId }
+  }
   throw new Error('未知的输入动作: ' + action)
 }
 
@@ -527,7 +602,7 @@ function normalizeInputCommand(payload) {
  *   POST /__dsh/virtual-desktop/pick-executable -> 弹出系统文件选择框选择可执行文件
  * 抓图单飞：客户端连续轮询时复用同一个抓图 Promise，避免进程堆积。
  */
-function installPreviewRoutes(scopeContext, wrapperPath, realHelperPath, desktopName, runtime, inputWorker) {
+function installPreviewRoutes(scopeContext, wrapperPath, realHelperPath, desktopName, runtime, inputWorker, backend) {
   let snapshotInFlight = null
   let pickExecutableInFlight = null
   scopeContext.effect(() => scopeContext.webServer.register({
@@ -555,6 +630,14 @@ function installPreviewRoutes(scopeContext, wrapperPath, realHelperPath, desktop
         active: idleMs !== null && idleMs < PREVIEW_ACTIVE_IDLE_MS,
         activeIdleMs: PREVIEW_ACTIVE_IDLE_MS,
         takeoverActive: runtime.isTakeoverActive(),
+        // 后端描述符与能力上报：future 独立虚拟屏/独立会话后端按同一字段结构接入。
+        backend: {
+          id: backend.id,
+          requestedId: backend.requestedId,
+          fallback: backend.fallback,
+          reason: backend.reason,
+          capabilities: backend.capabilities,
+        },
       })
     },
   }), 'dsh-virtual-desktop: preview status route')
@@ -686,6 +769,7 @@ function installPreviewRoutes(scopeContext, wrapperPath, realHelperPath, desktop
           desktop: launchResult.desktop,
           executablePath: launchRequest.executablePath,
           preset: launchRequest.preset,
+          compatibilityProfile: launchResult.compatibilityProfile || '',
         })
       } catch (error) {
         writeJsonResponse(response, 200, {
@@ -742,6 +826,10 @@ export async function apply(ctx, config) {
   const wrapperPath = resolveWrapperPath(config.wrapperPath)
   const realHelperPath = resolveRealHelperPath(config.helperPath)
   const desktopName = (config.desktopName && config.desktopName.trim().length > 0) ? config.desktopName.trim() : defaultDesktopName()
+  const backend = resolveBackend(config.backend)
+  if (backend.fallback && ctx.logger && typeof ctx.logger.warn === 'function') {
+    ctx.logger.warn('[dsh-virtual-desktop] ' + backend.reason + '（请求后端: ' + backend.requestedId + '，实际后端: ' + backend.id + '）')
+  }
 
   if (wrapperPath === null) {
     throw new Error('[dsh-virtual-desktop] 找不到虚拟桌面包装器 VdHelperWrapper.exe；请确认插件 bin 目录完整，或在插件管理里停用本插件以恢复官方主桌面 CUA')
@@ -764,7 +852,7 @@ export async function apply(ctx, config) {
   }, 'dsh-virtual-desktop.input-worker')
   ctx.inject(['webServer'], (scopeContext) => {
     try {
-      installPreviewRoutes(scopeContext, wrapperPath, realHelperPath, desktopName, runtime, inputWorker)
+      installPreviewRoutes(scopeContext, wrapperPath, realHelperPath, desktopName, runtime, inputWorker, backend)
     } catch (error) {
       if (ctx.logger && typeof ctx.logger.warn === 'function') {
         ctx.logger.warn('[dsh-virtual-desktop] 注册预览路由失败: ' + (error && error.message ? error.message : String(error)))
@@ -811,6 +899,7 @@ export async function apply(ctx, config) {
         pid: launchResult.pid,
         desktop: launchResult.desktop,
         executablePath,
+        compatibilityProfile: launchResult.compatibilityProfile || '',
       }
     },
   })
@@ -851,6 +940,6 @@ export async function apply(ctx, config) {
   })
 
   if (ctx.logger && typeof ctx.logger.info === 'function') {
-    ctx.logger.info('[dsh-virtual-desktop] 已启用虚拟桌面 CUA: desktop=' + desktopName + ', wrapper=' + wrapperPath + ', helper=' + realHelperPath)
+    ctx.logger.info('[dsh-virtual-desktop] 已启用虚拟桌面 CUA: desktop=' + desktopName + ', backend=' + backend.id + ', wrapper=' + wrapperPath + ', helper=' + realHelperPath)
   }
 }

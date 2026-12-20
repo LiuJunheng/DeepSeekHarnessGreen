@@ -46,6 +46,20 @@ var LABELS = {
 	liveHint: ['实时预览', 'Live preview'],
 	emptyDesktop: ['虚拟桌面暂无窗口', 'No windows on the virtual desktop'],
 	emptyDesktopHint: ['虚拟桌面暂无窗口：可点右上角「启动」手动打开应用，或等待 AI 启动', 'No windows yet: click "Launch" above to open an app, or wait for the AI'],
+	blankClientWarning: [
+		'提示：窗口「{title}」客户区全黑，可能使用 OpenGL 等硬件渲染，隐藏桌面预览抓不到画面；可尝试在应用设置中改用 Direct3D 11 渲染或关闭硬件加速',
+		'Note: window "{title}" has an all-black client area (OpenGL/hardware rendering cannot be previewed here); try switching the app to Direct3D 11 rendering or disabling hardware acceleration',
+	],
+	blankClientWarningUntitled: [
+		'提示：部分窗口客户区全黑，可能使用 OpenGL 等硬件渲染，隐藏桌面预览抓不到画面；可尝试在应用设置中改用 Direct3D 11 渲染或关闭硬件加速',
+		'Note: some windows have an all-black client area (OpenGL/hardware rendering cannot be previewed here); try switching the app to Direct3D 11 rendering or disabling hardware acceleration',
+	],
+	minimizedBarLabel: ['已最小化:', 'Minimized:'],
+	minimizedRestore: ['恢复', 'Restore'],
+	minimizedRestoreTitle: ['恢复最小化窗口「{title}」', 'Restore minimized window "{title}"'],
+	minimizedNeedsTakeover: ['请先在预览小窗点击「接管」后再恢复窗口', 'Click "Take over" above before restoring a window'],
+	minimizedOnlyHint: ['窗口已最小化：点击上方「恢复」找回窗口', 'Window is minimized: click "Restore" above to bring it back'],
+	launchCompatibilityNote: ['（已附加 Direct3D 11 兼容配置）', ' (Direct3D 11 compatibility applied)'],
 	windowCount: ['个窗口', 'windows'],
 	errorPrefix: ['预览失败: ', 'Preview failed: '],
 	unknownError: ['未知错误', 'Unknown error'],
@@ -140,6 +154,8 @@ window.__ModuleLoader__.load({
 			inputError: "",
 			inputErrorTimer: null,
 			windows: [],
+			minimizedWindows: [],
+			blankClientWindows: [],
 			hasImage: false,
 			snapshotScreenWidth: 0,
 			snapshotScreenHeight: 0,
@@ -182,6 +198,8 @@ window.__ModuleLoader__.load({
 		var imageElement = null;
 		var placeholderElement = null;
 		var keyboardElement = null;
+		var minimizedElement = null;
+		var noticeElement = null;
 		var statusElement = null;
 		var resizeElement = null;
 		var openButtonElement = null;
@@ -266,6 +284,20 @@ window.__ModuleLoader__.load({
 				'padding:12px;text-align:center;color:var(--dsw-alias-label-tertiary,#7d818a);font-size:12px;pointer-events:none;}',
 				'#' + PANEL_ID + ' .vd-keyboard{position:absolute;left:0;bottom:0;width:1px;height:1px;padding:0;margin:0;border:0;',
 				'outline:none;resize:none;opacity:0;overflow:hidden;pointer-events:none;background:transparent;color:transparent;}',
+				'#' + PANEL_ID + ' .vd-notice{display:none;padding:6px 10px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,0.25));',
+				'background:rgba(224,178,82,0.16);color:var(--dsw-alias-label-primary,#e6bd63);font-size:11.5px;line-height:1.45;word-break:break-word;}',
+				// 已最小化窗口恢复条: 隐藏桌面没有任务栏, 最小化后的窗口需要从这里恢复。
+				'#' + PANEL_ID + ' .vd-minimized{display:none;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;',
+				'border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,0.25));background:rgba(45,108,223,0.12);',
+				'color:var(--dsw-alias-label-secondary,#a0a4ab);font-size:11.5px;line-height:1.4;}',
+				'#' + PANEL_ID + ' .vd-minimized-label{flex:0 0 auto;color:var(--dsw-alias-label-secondary,#a0a4ab);}',
+				'#' + PANEL_ID + ' .vd-minimized-item{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:2px 5px 2px 7px;',
+				'border-radius:6px;border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,0.28));',
+				'background:var(--dsw-alias-bg-layer-1,#17181c);color:var(--dsw-alias-label-primary,#e8e8ea);font-size:11px;}',
+				'#' + PANEL_ID + ' .vd-minimized-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px;}',
+				'#' + PANEL_ID + ' .vd-minimized-restore{flex:0 0 auto;padding:0 5px;border:0;border-radius:4px;background:#2d6cdf;',
+				'color:#fff;font-size:10.5px;line-height:1.5;cursor:pointer;}',
+				'#' + PANEL_ID + ' .vd-minimized-restore:hover{background:#2459b8;}',
 				'#' + PANEL_ID + ' .vd-foot{padding:5px 10px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,0.25));',
 				'font-size:11.5px;color:var(--dsw-alias-label-secondary,#a0a4ab);min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
 				'#' + PANEL_ID + ' .vd-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;touch-action:none;',
@@ -379,9 +411,79 @@ window.__ModuleLoader__.load({
 			applyGeometry();
 		}
 
+		// 渲染已最小化窗口的恢复条: 隐藏桌面没有任务栏, 最小化后的窗口只能在这里恢复。
+		// 窗口标题来自任意应用, 一律用 textContent 写入, 避免把标题当作 HTML 解析。
+		function renderMinimizedWindows() {
+			if (!minimizedElement) return;
+			while (minimizedElement.firstChild) {
+				minimizedElement.removeChild(minimizedElement.firstChild);
+			}
+			var minimizedList = state.minimizedWindows;
+			if (!Array.isArray(minimizedList) || minimizedList.length === 0) {
+				minimizedElement.style.display = "none";
+				return;
+			}
+			var labelElement = document.createElement("span");
+			labelElement.className = "vd-minimized-label";
+			labelElement.textContent = textOf("minimizedBarLabel");
+			minimizedElement.appendChild(labelElement);
+			var itemCount = 0;
+			for (var index = 0; index < minimizedList.length; index++) {
+				var minimizedWindow = minimizedList[index];
+				if (!minimizedWindow || minimizedWindow.windowId === undefined || minimizedWindow.windowId === null) {
+					continue;
+				}
+				var windowIdText = String(minimizedWindow.windowId).trim();
+				if (!/^[0-9]{1,20}$/.test(windowIdText)) {
+					continue;
+				}
+				var titleText = "";
+				if (typeof minimizedWindow.title === "string" && minimizedWindow.title.trim().length > 0) {
+					titleText = minimizedWindow.title.trim();
+				} else if (typeof minimizedWindow.className === "string" && minimizedWindow.className.trim().length > 0) {
+					titleText = minimizedWindow.className.trim();
+				} else {
+					titleText = windowIdText;
+				}
+				var itemElement = document.createElement("span");
+				itemElement.className = "vd-minimized-item";
+				var titleElement = document.createElement("span");
+				titleElement.className = "vd-minimized-title";
+				titleElement.textContent = titleText;
+				titleElement.title = titleText;
+				itemElement.appendChild(titleElement);
+				var restoreButton = document.createElement("button");
+				restoreButton.type = "button";
+				restoreButton.className = "vd-minimized-restore";
+				restoreButton.textContent = textOf("minimizedRestore");
+				restoreButton.title = textOf("minimizedRestoreTitle").replace("{title}", titleText);
+				restoreButton.setAttribute("aria-label", restoreButton.title);
+				(function(capturedWindowId) {
+					restoreButton.addEventListener("click", function(event) {
+						event.preventDefault();
+						event.stopPropagation();
+						if (!state.takeoverActive) {
+							showInputError(textOf("minimizedNeedsTakeover"));
+							return;
+						}
+						sendInputCommand({ action: "restore", windowId: capturedWindowId });
+					});
+				})(windowIdText);
+				itemElement.appendChild(restoreButton);
+				minimizedElement.appendChild(itemElement);
+				itemCount = itemCount + 1;
+			}
+			if (itemCount > 0) {
+				minimizedElement.style.display = "flex";
+			} else {
+				minimizedElement.style.display = "none";
+			}
+		}
+
 		// 根据当前是否有画面/窗口/错误刷新标题栏信息与底部状态文案。
 		function renderMetaAndStatus() {
 			if (!panelElement) return;
+			renderMinimizedWindows();
 			if (placeholderElement) {
 				if (state.lastError) {
 					placeholderElement.textContent = textOf("errorPrefix") + state.lastError;
@@ -414,6 +516,29 @@ window.__ModuleLoader__.load({
 					metaElement.textContent = firstTitle.length > 0 ? countText + " · " + firstTitle : countText;
 				}
 			}
+			if (noticeElement) {
+				var noticeText = "";
+				if (state.hasImage && !state.lastError && state.blankClientWindows.length > 0) {
+					var blankTitle = "";
+					for (var blankIndex = 0; blankIndex < state.blankClientWindows.length; blankIndex++) {
+						var blankWindow = state.blankClientWindows[blankIndex];
+						if (blankWindow && typeof blankWindow.title === "string" && blankWindow.title.trim().length > 0) {
+							blankTitle = blankWindow.title.trim();
+							break;
+						}
+					}
+					noticeText = blankTitle.length > 0
+						? textOf("blankClientWarning").replace("{title}", blankTitle)
+						: textOf("blankClientWarningUntitled");
+				}
+				if (noticeText.length > 0) {
+					noticeElement.textContent = noticeText;
+					noticeElement.style.display = "block";
+				} else {
+					noticeElement.textContent = "";
+					noticeElement.style.display = "none";
+				}
+			}
 			if (statusElement) {
 				if (state.lastError) {
 					statusElement.textContent = textOf("errorPrefix") + state.lastError;
@@ -422,7 +547,9 @@ window.__ModuleLoader__.load({
 				} else if (state.takeoverActive) {
 					statusElement.textContent = textOf("takeoverActiveHint");
 				} else if (state.hasImage && state.windows.length === 0) {
-					statusElement.textContent = textOf("emptyDesktopHint");
+					statusElement.textContent = state.minimizedWindows.length > 0
+						? textOf("minimizedOnlyHint")
+						: textOf("emptyDesktopHint");
 				} else if (state.hasImage) {
 					statusElement.textContent = textOf("liveHint");
 				} else {
@@ -738,11 +865,12 @@ window.__ModuleLoader__.load({
 					}
 					return result;
 				});
-			}).then(function() {
+			}).then(function(result) {
 				state.launchBusy = false;
 				state.launchBarOpen = false;
 				updateLaunchUI();
-				showInputError(textOf("launchStarted") + displayLabel);
+				var compatibilityNote = result && result.compatibilityProfile ? textOf("launchCompatibilityNote") : "";
+				showInputError(textOf("launchStarted") + displayLabel + compatibilityNote);
 				if (state.takeoverActive) {
 					focusKeyboardSurface();
 				}
@@ -1369,6 +1497,14 @@ window.__ModuleLoader__.load({
 			stageElement.appendChild(placeholderElement);
 			stageElement.appendChild(keyboardElement);
 
+			// 已最小化窗口恢复条(隐藏桌面没有任务栏, 最小化后的窗口从这里恢复)。
+			minimizedElement = document.createElement("div");
+			minimizedElement.className = "vd-minimized";
+
+			// 客户区全黑窗口提示(如 OpenGL/硬件渲染窗口在隐藏桌面抓不到画面)。
+			noticeElement = document.createElement("div");
+			noticeElement.className = "vd-notice";
+
 			statusElement = document.createElement("div");
 			statusElement.className = "vd-foot";
 			statusElement.textContent = textOf("capturing");
@@ -1379,6 +1515,8 @@ window.__ModuleLoader__.load({
 			panelElement.appendChild(headElement);
 			panelElement.appendChild(launchBarElement);
 			panelElement.appendChild(stageElement);
+			panelElement.appendChild(minimizedElement);
+			panelElement.appendChild(noticeElement);
 			panelElement.appendChild(statusElement);
 			panelElement.appendChild(resizeElement);
 			document.body.appendChild(panelElement);
@@ -1438,6 +1576,8 @@ window.__ModuleLoader__.load({
 					state.lastError = "";
 					state.hasImage = true;
 					state.windows = Array.isArray(payload.windows) ? payload.windows : [];
+					state.minimizedWindows = Array.isArray(payload.minimizedWindows) ? payload.minimizedWindows : [];
+					state.blankClientWindows = Array.isArray(payload.blankClientWindows) ? payload.blankClientWindows : [];
 					state.snapshotScreenWidth = typeof payload.screenWidth === "number" ? payload.screenWidth : 0;
 					state.snapshotScreenHeight = typeof payload.screenHeight === "number" ? payload.screenHeight : 0;
 					state.snapshotScreenLeft = typeof payload.screenLeft === "number" ? payload.screenLeft : 0;
@@ -1482,6 +1622,8 @@ window.__ModuleLoader__.load({
 			}
 			state.visible = true;
 			state.lastError = "";
+			state.minimizedWindows = [];
+			state.blankClientWindows = [];
 			renderMetaAndStatus();
 			panelElement.style.display = "flex";
 			applyGeometry();
