@@ -1,7 +1,7 @@
 {
   "name": "dsh-media-background",
   "version": "0.1.1",
-  "description": "把本地目录里的视频作为 DeepSeek Harness 网页背景播放：选定目录→自动列出视频→加入播放清单→全屏背景层播放画面与声音（音量/上一首/下一首/暂停/停止/浓度可调）",
+  "description": "把本地目录（含子文件夹）里的视频作为 DeepSeek Harness 网页背景播放：选定目录→自动列出视频→加入播放清单→全屏背景层播放画面与声音（音量 / 上一首 / 下一首 / 暂停 / 停止 / 浓度 / 播放模式可调，入口按钮可拖动并记忆位置）",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

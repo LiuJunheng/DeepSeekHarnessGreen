@@ -1,7 +1,7 @@
 {
   "name": "dsh-rules",
   "version": "0.1.0",
-  "description": "用户规则注入插件 - 每次对话自动注入自定义 system prompt (类似 TRAE Work 的规则功能)",
+  "description": "用户规则注入插件：把个人偏好 / 代码风格 / 沟通要求写成 Markdown，每次对话自动注入 system prompt；支持 WebUI 内预览、编辑保存与本地文件改动自动重载（总开关默认关闭，可在设置页开启）",
   "license": "MIT",
   "type": "module",
   "main": "lib/index.js",

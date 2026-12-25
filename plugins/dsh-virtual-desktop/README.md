@@ -4,18 +4,22 @@
 
 把官方「自动电脑操作」（Computer Use / CUA）的 Windows 辅助程序放到一个**独立的隐藏桌面**里运行：模型打开并操作的浏览器 / 应用只出现在隐藏桌面上，**不会弹到主桌面、不会抢焦点、不会动你的键盘和鼠标**；截图、读取控件树（UIA）、点击、输入等操作照常进行。
 
-本插件由「绿色版整合」项目内置，不修改任何官方文件，**默认启用**。虚拟桌面名称默认 `DSH-VirtualDesktop`，可通过环境变量 `DSH_VD_DESKTOP_NAME` 修改（启动器注入）。
+本插件由「绿色版整合」项目内置，不修改任何官方文件，**默认停用**（试验测试版目前不稳定，`package.json` 标了 `launcher.defaultDisabled: true`，需在插件管理手动启用）。虚拟桌面名称默认 `DSH-VirtualDesktop`，可通过环境变量 `DSH_VD_DESKTOP_NAME` 修改（启动器注入）。
 
 ## 开关方式（插件启停即开关）
 
 | 插件状态 | 生效的 CUA 提供方 | 行为 |
 |---|---|---|
-| **启用**（默认） | `dsh-virtual-desktop`（本插件） | 官方 helper 包装后跑在隐藏桌面，主桌面不受干扰 |
-| **停用** | 官方 `@deepseek-ai/dsh-cua-windows` | 完全恢复官方主桌面 CUA，与未装本插件时一致 |
+| **启用**（需在插件管理手动开启） | `dsh-virtual-desktop`（本插件） | 官方 helper 包装后跑在隐藏桌面，主桌面不受干扰 |
+| **停用**（默认） | 官方 `@deepseek-ai/dsh-cua-windows` | 完全恢复官方主桌面 CUA，与未装本插件时一致 |
 
 原理：`cordis.patch.yml` 只在插件启用时参与配置组合——把官方 `cua-windows` 行设为 `disabled: true`，并把 `cua-virtual-desktop` 插入官方 `cua-runtime` 组（同样受 `ui-cua` 的「自动电脑操作」总开关控制）；停用时 patch 不生效，官方行原样保留。修改后需**重启服务**生效。
 
+默认停用的落实方式：插件 `package.json` 标了 `launcher.defaultDisabled: true`，安装时自动写入 profile 的 `dsh.profile.disabled`；已装过的用户升级同步 `package.json` 时，若之前未带该标记，会被一次性移入停用列表，之后在插件管理里手动启用即可，不会被反复停用。
+
 ## 使用说明（给模型的行为约定）
+
+> 使用前需先在「插件管理」启用本插件并重启服务；停用状态下官方 CUA 仍运行在主桌面。
 
 - 隐藏桌面是全新会话，里面**一开始没有窗口**。要让模型操作某个应用，先调用本插件工具：
 

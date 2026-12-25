@@ -22,7 +22,7 @@
 
 * **桌面壳**：默认独立桌面窗口（pywebview / WinForms / WebView2，标题「DeepSeek Harness 桌面版」），可一键切回网页窗口；桌面版固定单实例。
 
-* **内置插件（14 款，纯插件不改官方文件）+ 可视化插件管理**：查已装 / 搜索（npm 注册表 + GitHub 官方 dsh-plugin 话题）/ 安装 / 移除 / 本地插件目录安装 / 加载推荐。含虚拟桌面 CUA（隐藏桌面接管自动电脑操作，默认启用）。
+* **内置插件（14 款，纯插件不改官方文件）+ 可视化插件管理**：查已装 / 搜索（npm 注册表 + GitHub 官方 dsh-plugin 话题）/ 安装 / 移除 / 本地插件目录安装 / 加载推荐。已安装列表支持多选与右键菜单（更新插件 / 卸载 / 启用·停用 / npm 页面 / 复制包名，启用停用项按选中插件当前状态动态出现），并带「功能描述」列（读已装副本 package.json 的 description）；工具栏提示与 README 内置插件章节均注明「不需要时停用即可，停用后完全不加载、不影响其他插件与官方版本，无需特意卸载」；状态与启停按钮用红绿区分（绿=已启用，红=已停用）。含虚拟桌面 CUA（隐藏桌面接管自动电脑操作，试验测试版，默认停用，需在插件管理手动启用）。
 
 * **数据维护**：官方"归档"只是隐藏（日志 + 注册表全保留）；提供可视化删会话 / 归档。
 
@@ -30,7 +30,7 @@
 
 ## 二、当前状态（版本 / 发布 / 仓库）
 
-* **版本唯一来源 = launcher.py** **`GREEN_VERSION`**；`GREEN_VERSION_DATE` 由 `release_upload.py` 打包当天自动回写（禁止预写未来日期）。zip 名与发布均以此为准。当前版本 **v1.0.54**（新增内置插件 dsh-virtual-desktop·虚拟桌面 CUA，标注为试验测试版：隐藏桌面运行 CUA、WebUI 预览小窗、人工接管输入、手动启动与兼容配置、通用 Win32 原生菜单支持）。
+* **版本唯一来源 = launcher.py** **`GREEN_VERSION`**；`GREEN_VERSION_DATE` 由 `release_upload.py` 打包当天自动回写（禁止预写未来日期）。zip 名与发布均以此为准。当前版本 **v1.0.54**（新增内置插件 dsh-virtual-desktop·虚拟桌面 CUA，标注为试验测试版：隐藏桌面运行 CUA、WebUI 预览小窗、人工接管输入、手动启动与兼容配置、通用 Win32 原生菜单支持）。**2026-12-25 起该插件改为默认停用**（v1.0.54 发布时曾默认启用；源码 `package.json` 已标 `launcher.defaultDisabled: true`，老用户升级同步时由 `update_bundled_plugins()` 一次性移入停用列表），待下次发版随绿色版外围同步生效。
 
 * **形态**：tkinter 启动器 + 便携 Node/Python + 绿色 zip 分发 + 内置桌面壳 + 双通道自更新。
 
@@ -294,7 +294,7 @@
     * 插件经 `file:` 安装是**拷贝**，改完必须重装 + 重启服务（旧坑 4）。
     * **命名（2026-09-29）**：定位已从「轻量侧栏」变为「官方右栏增强」，故插件由 `dsh-sidebar-lite` 更名为 `dsh-sidebar-extend`。改名要同步的硬标识共 5 处：**目录名 / `package.json` 的 `name` / 客户端 `ModuleLoader.load({ id })` / 宿主端 `const name` / 类型 `definition.id` 与插槽 `key`**；另有 3 处内部标识建议一起改：locale 命名空间、防御头常量、宿主路由前缀。**换名安装必须先移除旧包再装新包**——新旧两份包同时在场会因同一个 `kind` 出现两份 `extension` 档注册而 **throw**（官方只允许一个 kind 带一份 builtin + 一份 extension）。
     * **独立的旧版已恢复在 `plugins/dsh-sidebar-lite/`（工作区未提交文件）**，留作与新版对比用：profile 里**已安装但列入 `dsh.profile.disabled`**（`bundles` 不含它，`reconcile_bundles` 会保持这个状态）→ 默认不加载，插件管理里切开关即可启用。它与新版**无任何标识冲突**（包名/路由前缀 `/__dsh/sidebar-lite` 与 `/__dsh/sidebar-extend`/防御头/类型 id 全不同，且旧版只自建外壳、不注册官方 tab 类型）。**验证"默认没加载"的手法**：探测插件自带路由的响应码 —— 有 handler 时缺防御头会返回 **403**，没加载则落到 DSH webserver 的通用 **405**（拿一个确定不存在的 `/__dsh/...` 路径对照即可确认基线）。注意旧版启用后，`dsh-file-browser` / `dsh-media-background` 的浮动弹窗**只避让官方右栏**、不再避让旧版自建面板（它们已改读官方 `data-sidebar-right-*` 标记）。
-    * **插件 `launcher.defaultDisabled` 标记（2026-09-29 引入）**：若 `plugins/` 下某插件的 `package.json` 含 `"launcher": { "defaultDisabled": true }`，`install_bundled_plugins()` 安装成功后会自动调 `set_plugin_enabled(pkg, enabled=False)` 把它加进 `dsh.profile.disabled`。**新用户路径全覆盖**：绿色版第一次装环境调 `install_bundled_plugins` 时自动触发；若用预构建 runtime 模板则模板里已预设 disabled。老用户升级已装的插件**不会被自动停用**（`install_bundled_plugins` 对已装的直接 skipped），需手动在插件管理切开关或改 profile。
+    * **插件 `launcher.defaultDisabled` 标记（2026-09-29 引入）**：若 `plugins/` 下某插件的 `package.json` 含 `"launcher": { "defaultDisabled": true }`，`install_bundled_plugins()` 安装成功后会自动调 `set_plugin_enabled(pkg, enabled=False)` 把它加进 `dsh.profile.disabled`。**新用户路径全覆盖**：绿色版第一次装环境调 `install_bundled_plugins` 时自动触发；若用预构建 runtime 模板则模板里已预设 disabled。**老用户迁移（2026-12-25 补，虚拟桌面插件改默认停用起生效）**：`update_bundled_plugins()` 在镜像更新每个已装插件前先读已装副本 `package.json`，若源码**新出现** `launcher.defaultDisabled: true` 而已装副本没有，则镜像更新后调用一次 `set_plugin_enabled(package_name, profile, enabled=False)` 移入停用列表并写日志；已装副本同步后也带上了该标记，所以之后用户手动启用不会被反复强制停用（注意：源码与运行副本若是硬链接，已装副本会立即同步，同步前的一次性判断必须靠"更新前读旧副本"保留）。
 
 26. **"更新了绿色版，内置插件却像没更新、也没有任何提示" —— 自动同步只认更新标记，手动覆盖更新永远不触发（2026-10-27 用户反馈 + 修复）**：
     * **旧机制的两处缺口**：① 只有走启动器内「检查绿色版更新」才会在退出前写 `runtime/pending_bundled_plugin_check`，重启后首启消费它；**用户手动下载 zip 解压覆盖 / 直接替换程序文件时没有标记** → 首启什么也不做，新增的内置插件不会被补装（打开插件管理只跑 `update_bundled_plugins()`，不跑 `install_bundled_plugins()`）。② 即使同步真的跑了，结果只有一行日志，用户基本看不到 → 以为"没更新"。（② 的处置是**把日志写清楚、仍然不弹窗**，用户 2026-10-27 明确要求"放日志里写就好了"。）
@@ -404,6 +404,14 @@
 
 15. **tkinter 插件管理窗口（launcher.py 的 `open_plugin_manager`）操作提示需走 i18n**（2026-09-18 发现）：
     此前想改语言/移除/启停的确认框、状态栏动态文本、右键菜单（"打开 npm 页面/复制包名"）全是硬编码中文，双语环境仍显示中文。改法：动态文本用 `i18n.t('plugin.<key>', **kwargs)` 配合**命名占位符**（语言表写 `{count}` / `{name}` 等，不写 `%s`）；动态 action（启用/停用）用 `plugin.action_enable` / `plugin.action_disable` 拼进 `toggle_*.` 各带 `{action}` 占位。**易错点**：① en.json 值内嵌英文引号必须转义 `\"`（zh 因用「」不触发）；② 语言表补充 key 后必须复查 zh/en `plugin` 区块 key 完全一致（用 `node` 比对 `Object.keys`）；③ 状态栏初值 `StringVar(value=i18n.t(...))` 与 `set_plugin_busy` 恢复态都要翻译。验收：`node` 交叉核对 launcher.py 全体 `i18n.t('plugin.*')` 引用均命中语言表。
+
+16. **tkinter 插件管理列表：状态着色与右键快捷操作**（2026-12-25 新增）：
+    - 已安装 Treeview 用行 tag 着色：`state_enabled` 绿色 `#15803d`、`state_disabled` 红色 `#dc2626`（`refresh_installed()` 插入时按 `get_plugin_state()` 打 tag；ttk.Treeview 的 tag 只能作用于整行文字，不能只给"状态"一列上色）；`_apply_update_check_results()` 的 `has_update` 红 tag 仍优先覆盖（刷新后恢复状态色）。
+    - 启用/停用按钮改用 `tk.Button` 显式着色（绿底白字 `#16a34a` / 红底白字 `#dc2626`）：ttk.Button 在 Windows 默认 vista 主题下会忽略 background/foreground 配置，着色不生效。
+    - 已安装列表右键菜单：右键点在多选中的某行时保留多选（批量操作作用于全部选中项），点未选中行则只选该行；按选中项状态动态出现「启用」（有 disabled 时）/「停用」（有 enabled 时），并新增「卸载」「更新插件」；npm 页面与复制包名作用于被右键的那一行。菜单文案 key：`plugin.menu_update` / `plugin.menu_enable` / `plugin.menu_disable` / `plugin.menu_remove`（zh/en 同步）。
+    - 「更新插件」（`on_update_from_context`）按选中项来源分流：内置插件（包名在 `bundled_plugin_dirs()` 的 package.json 里）在后台线程调 `update_bundled_plugins(profile, package_names=[...])` 从 `plugins/` 源码同步，弹框给出"已更新 / 已是最新 / 更新失败"；第三方插件复用 `on_update_selected()`（未检查过会先自动跑 npm 更新检查再只更新带 ★ 的选中项）；混合选择时先同步内置插件，弹框确认后再继续第三方 npm 更新流程。后台线程错误回调把异常文本先绑定为默认参数（`except ... as error` 变量在 except 结束时被删除，lambda 直接捕获会 NameError）。
+    - 已安装列表新增「功能描述」列（列 id `description`，表头复用 `plugin.column_desc`）：数据来自 `Launcher.get_installed_plugin_description()` 读已装副本 `node_modules/<包名>/package.json` 的 `description`（作用域包按 `/` 拆目录，纯本地无网络，读不到为空串）；左右面板权重改为 1:1 并收紧版本/兼容/状态列宽，给描述列留空间（列宽可由用户拖动表头调整）。
+    - 悬停完整描述气泡（`attach_description_tooltip(treeview)`，已安装列表与搜索结果两个 Treeview 共用）：`<Motion>` 取 `identify_row`，行变化时取消旧定时并隐藏；停在某行约 450ms 后若该行 `description` 列非空，懒创建/复用 `tk.Toplevel(top)`（`overrideredirect(True)` + `-topmost`，`tk.Label` 浅黄底 `#ffffe1`、`wraplength=420`）显示全文，位置按光标 +14/+18 并按屏幕宽高夹回；`<Leave>`、点击（Button-1/Button-3）、滚轮（MouseWheel/Button-4/Button-5）时隐藏。**绑定顺序坑**：先绑右键菜单（无 `add`），再调 helper；helper 内部对 `<Button-3>` 用 `add="+"` 追加收起气泡，若重复无 `add` 重绑会把右键菜单覆盖掉。
 
 ### 发布 / 平台坑
 
@@ -712,7 +720,7 @@
 
 ## 九、内置插件
 
-全部 14 款内置插件的功能说明、配置、安装方法等已统一在插件自身 README 里维护：`plugins/<插件名>/README.md`。
+全部 14 款内置插件的功能说明、配置、安装方法等已统一在插件自身 README 里维护：`plugins/<插件名>/README.md`。各插件 `package.json` 的 `description` 会作为「功能描述」列显示在启动器插件管理的已安装列表中（读已装副本，同步源码后生效），**功能变更时须同步核对描述**，避免与实际行为不符（2026-12-25 审计修正：`dsh-archive-purge` 的 WebUI 页实为只读、删除/恢复在启动器 GUI；`dsh-rules` 补 WebUI 编辑与默认关闭；`dsh-sidebar-lite` 补旧版默认停用；其余补齐关键能力/默认状态）。另：`dsh-rules/package.json` 的 `license` 仍写 MIT，与项目「全部内置插件 Apache-2.0」的口径不一致，待确认后统一。
 
 launcher.py 侧注意事项（插件集成相关）：
 
@@ -724,11 +732,11 @@ launcher.py 侧注意事项（插件集成相关）：
 
 * **非内置第三方插件**（npm 源装进 profile、不在 `plugins/`、不进绿色 zip）单独建档，不计入上面的「14 款内置插件」清单：`doc/dsh-context-plugin.md`（dsh-context v0.65.0，上下文洞察与管理）。维护要点：重装绿色版环境后需重新 `dsh plugin add`；launcher 的 `_bundled_plugin_dirs` 只扫 `plugins/`，不会碰它。
 
-### 虚拟桌面 CUA 插件（dsh-virtual-desktop，默认启用）
+### 虚拟桌面 CUA 插件（dsh-virtual-desktop，试验测试版，默认停用）
 
 **设计目的**：官方 0.3.0-rc.3 起默认启用「自动电脑操作（CUA）」，Windows 下操作的应用直接出现在用户主桌面，会弹窗、抢焦点甚至使用系统输入。本插件把官方 CUA helper 放入独立隐藏桌面（默认 `WinSta0\DSH-VirtualDesktop`），主桌面应用、前台焦点与物理键鼠不受影响，同时保留「截图 + UIA + 点击/按键/输入 + 启动应用」的可用子集（人工接管另补鼠标拖动、滚轮、原生菜单点击等）。
 
-**开关语义**：`cordis.patch.yml` 只在插件启用时参与配置组合——官方 `cua-windows` 设 `disabled: true`，在官方 `cua-runtime` 组 `insert` 一行 `cua-virtual-desktop`（`inject: [cuaEnabled]`、`config.agentPreset: ptc`，受 `ui-cua` 总开关控制）；插件停用时 patch 不生效，官方行原样恢复。`package.json` 不写 `launcher.defaultDisabled` 即默认启用。可用 `dsh --profile web --dump-config` 核对启用/停用两种配置组合（测完恢复启用）。
+**开关语义**：`cordis.patch.yml` 只在插件启用时参与配置组合——官方 `cua-windows` 设 `disabled: true`，在官方 `cua-runtime` 组 `insert` 一行 `cua-virtual-desktop`（`inject: [cuaEnabled]`、`config.agentPreset: ptc`，受 `ui-cua` 总开关控制）；插件停用时 patch 不生效，官方行原样恢复。**默认停用**：插件 `package.json` 写 `"launcher": { "defaultDisabled": true }`（版本 `0.1.1`），新装由 `install_bundled_plugins()` 自动加入 `dsh.profile.disabled`，老用户升级同步 `package.json` 时由 `update_bundled_plugins()` 一次性停用；不写该标记的插件才默认启用。需在插件管理手动启用并重启服务后生效（运行中修改 profile `package.json` 后也要重启服务才生效）。可用 `dsh --profile web --dump-config` 核对启用/停用两种配置组合。
 
 **预览小窗（双端能力）**：`package.json` 增加 `exports["./client"]` 与 `dsh.client: {inject: [], platform: "web"}`，`lib/client.js` 用原生 DOM 实现，不依赖 React、仅回环页面启用。
 - **入口与交互**：WebUI 右下角常驻「虚拟桌面」胶囊按钮（`#dsh-vd-preview-open`，面板打开时隐藏），短按打开可拖动/可缩放（260–760px）/可关闭的浮动小窗（`#dsh-vd-preview-panel`）；按钮支持按住约 200 ms 进入拖动（移动超过 4px 视为滑动取消点击），位置/宽度/按钮位置记忆在 `localStorage`（`dsh-vd-preview-v1`），窗口缩放时夹回视口。

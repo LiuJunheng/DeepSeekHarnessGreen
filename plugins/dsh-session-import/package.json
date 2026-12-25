@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-import",
   "version": "0.3.0",
-  "description": "会话传输: 全局 hook 官方「Session 日志」按钮 → fetch+showSaveFilePicker 弹系统另存为对话框; 设置面板保留导入功能 (ZIP/JSONL → 写回持久化目录)",
+  "description": "会话传输：把官方「Session 日志」导出改成 fetch + showSaveFilePicker 系统另存为对话框；设置页「会话导入」支持 ZIP / JSONL 写回持久化目录并自动挂到对应工作区（与官方导出互逆，重复会话自动跳过）",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

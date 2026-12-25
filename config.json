@@ -18,7 +18,7 @@
   "auto_backup_on_dsh_upgrade": true,
   "launcher_window_width": 1160,
   "launcher_window_height": 780,
-  "desktop_window_width": 1200,
-  "desktop_window_height": 800,
-  "desktop_window_maximized": false
+  "desktop_window_width": 1476,
+  "desktop_window_height": 880,
+  "desktop_window_maximized": true
 }

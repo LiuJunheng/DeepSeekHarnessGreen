@@ -1,7 +1,7 @@
 {
   "name": "dsh-archive-purge",
   "version": "0.1.0",
-  "description": "在 WebUI 设置页永久删除所有已归档会话（日志文件 + 工作区注册表条目），不修改任何官方文件",
+  "description": "在 WebUI 设置页新增「清理归档」只读页，查看已归档（隐藏）会话列表；实际永久删除 / 恢复请到启动器 GUI「数据维护 → 会话管理」操作。不修改任何官方文件",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

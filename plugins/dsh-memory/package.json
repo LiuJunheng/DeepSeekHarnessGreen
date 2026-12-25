@@ -1,7 +1,7 @@
 {
   "name": "dsh-memory",
   "version": "0.1.0",
-  "description": "祖宗记忆库记忆插件: 自研 SQLite 引擎 + MCP stdio 桥 + 自动记忆钩子 + 记忆库管理卡片 UI。零外部 Python 依赖, 可插拔。",
+  "description": "祖宗记忆库：对话关键信息沉淀到 SQLite，下次对话自动召回并注入 system prompt；含自研 SQLite 引擎（Python 标准库）+ MCP stdio 桥 + 7 个 Agent 工具 + 设置页记忆管理卡片。自动记忆 / 自动召回默认关闭（WebUI 开关可开），零外部依赖",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

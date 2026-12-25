@@ -4167,6 +4167,17 @@ class Launcher:
             return "enabled"
         return "disabled"
 
+    def get_installed_plugin_description(self, package_name, profile=DEFAULT_PROFILE):
+        """读取已安装插件 package.json 的 description (插件管理列表的「功能描述」列)。
+        纯本地读取, 无网络; 作用域包 @scope/name 走 node_modules/@scope/name;
+        副本缺失或没有 description 时返回空串。"""
+        manifest_dir = os.path.join(
+            DSH_HOME_DIR, "profiles", profile, "node_modules", *(package_name.split("/")))
+        manifest = self._load_plugin_manifest_file(manifest_dir)
+        if not isinstance(manifest, dict):
+            return ""
+        return str(manifest.get("description") or "").strip()
+
     def set_plugin_enabled(self, package_name, profile=DEFAULT_PROFILE, enabled=True):
         """启用/停用一个已安装的 bundle 插件: 修改 dsh.profile.bundles 与停用列表。
         返回 True 表示成功; False 表示该包不是可启停的 bundle 插件。"""
@@ -4425,6 +4436,11 @@ class Launcher:
                 not_installed.append(package_name)
                 continue
             try:
+                installed_manifest_before = self._load_plugin_manifest_file(module_dir)
+                source_default_disabled = bool((manifest.get("launcher") or {}).get("defaultDisabled"))
+                installed_default_disabled_before = bool(
+                    ((installed_manifest_before or {}).get("launcher") or {}).get("defaultDisabled"))
+                newly_marked_default_disabled = source_default_disabled and not installed_default_disabled_before
                 source_hashes = self._plugin_tree_hashes(folder)
                 installed_hashes = self._plugin_tree_hashes(module_dir)
                 # package.json 的 @deepseek-ai/* 核心依赖版本会被自愈流程改成宿主版本,
@@ -4473,6 +4489,13 @@ class Launcher:
                     updated.append(package_name)
                     self.log("已把内置插件 %s 更新为 plugins/%s 最新源码"
                              % (package_name, package_name))
+                if newly_marked_default_disabled:
+                    # 插件从"默认启用"改为 launcher.defaultDisabled=true 时, 老用户 profile 里
+                    # 已经把它写进启用列表; 这里一次性停用并移入 disabled。已装副本的 package.json
+                    # 同步后也带有 defaultDisabled 标记, 之后用户手动启用不会被再次强制停用。
+                    if self.set_plugin_enabled(package_name, profile, enabled=False):
+                        self.log("[插件] %s 新标记为默认停用, 已从启用列表移到停用列表(可在插件管理手动启用)"
+                                 % package_name)
             except Exception as error:
                 failed.append((package_name, str(error)))
                 self.log("[警告] 内置插件 %s 更新失败: %s" % (package_name, error))
@@ -7898,9 +7921,11 @@ def _open_plugin_manager_dialog(app, root, tk, ttk, messagebox, filedialog):
         }
         if not dependencies:
             installed_tree.insert("", "end", text=i18n.t('plugin.no_installed'),
-                                  values=("", "", ""))
+                                  values=("", "", "", ""))
             return
         host_versions = app._host_core_versions()
+        # 状态着色: 已启用绿色 / 已停用红色 (tag 作用于整行文字, 2026-12-25 用户要求更醒目)
+        state_row_tags = {"enabled": "state_enabled", "disabled": "state_disabled"}
         for package_name, version in sorted(dependencies.items()):
             state = app.get_plugin_state(package_name, profile)
             state_label = {"enabled": i18n.t('plugin.status_enabled'),
@@ -7908,9 +7933,12 @@ def _open_plugin_manager_dialog(app, root, tk, ttk, messagebox, filedialog):
                            "plain": "—", "missing": "—"}.get(state, "—")
             result = app.classify_installed_plugin_compat(package_name, host_versions, profile)
             compat_text = compat_label.get(result["status"], compat_label["unknown"])
+            description_text = app.get_installed_plugin_description(package_name, profile)
+            row_tag = state_row_tags.get(state)
             item_id = installed_tree.insert("", "end", text=package_name,
-                                            values=(version, compat_text, state_label))
-            installed_tree.item(item_id, tags=())
+                                            values=(version, compat_text, state_label,
+                                                    description_text),
+                                            tags=(row_tag,) if row_tag else ())
             installed_item_urls[item_id] = package_name
 
     def _run_async_update_check():
@@ -8418,6 +8446,61 @@ def _open_plugin_manager_dialog(app, root, tk, ttk, messagebox, filedialog):
         messagebox.showinfo(toggle_title, summary_text, parent=top)
         plugin_status.set(i18n.t('plugin.status_toggle_done', action=action, summary=summary_text.split("\n")[0]))
 
+    def on_update_from_context():
+        """右键「更新插件」: 内置插件按 plugins/ 最新源码同步, 第三方插件复用「更新选中」走 npm 更新。
+        混合选择时先同步内置插件, 弹框确认后再继续更新第三方插件。"""
+        if plugin_busy[0]:
+            return
+        package_names = _collect_selected_package_names()
+        if not package_names:
+            return
+        # 收集内置插件包名 (plugins/ 下各目录 package.json 的 name)
+        bundled_names = set()
+        for folder in app.bundled_plugin_dirs():
+            manifest = app._load_plugin_manifest_file(folder)
+            if manifest and manifest.get("name"):
+                bundled_names.add(manifest["name"])
+        bundled_selected = [name for name in package_names if name in bundled_names]
+        third_party_selected_count = len(package_names) - len(bundled_selected)
+        if not bundled_selected:
+            # 全是第三方插件: 与底部「更新选中」完全一致 (未检查过会先自动跑 npm 更新检查)
+            on_update_selected()
+            return
+        set_plugin_busy(True)
+        plugin_status.set(i18n.t('plugin.status_updating', count=len(bundled_selected)))
+        def worker():
+            try:
+                updated, up_to_date, _not_installed, failed = \
+                    app.update_bundled_plugins(profile, package_names=bundled_selected)
+                summary_parts = []
+                if updated:
+                    summary_parts.append("%s: %s" % (
+                        i18n.t('plugin.bundled_updated'), ", ".join(updated)))
+                if up_to_date:
+                    summary_parts.append("%s: %s" % (
+                        i18n.t('plugin.bundled_latest'), ", ".join(up_to_date)))
+                if failed:
+                    summary_parts.append("%s: %s" % (
+                        i18n.t('plugin.bundled_update_failed'), "; ".join(
+                            "%s(%s)" % (name, reason) for name, reason in failed)))
+                summary_text = "\n".join(summary_parts) if summary_parts else i18n.t('plugin.bundled_nothing')
+                def report():
+                    refresh_installed()
+                    messagebox.showinfo(i18n.t('plugin.update_title'), summary_text, parent=top)
+                    set_plugin_busy(False)
+                    if third_party_selected_count > 0:
+                        # 混合选择: 内置插件处理完后再走第三方插件的 npm 更新流程
+                        on_update_selected()
+                root.after(0, report)
+            except Exception as error:
+                error_message = str(error)
+                def report_error(message=error_message):
+                    messagebox.showerror(i18n.t('plugin.update_fail_title'), message, parent=top)
+                    plugin_status.set(i18n.t('plugin.update_fail_title'))
+                    set_plugin_busy(False)
+                root.after(0, report_error)
+        threading.Thread(target=worker, daemon=True).start()
+
     # ---------- 顶部工具栏 ----------
     toolbar = ttk.Frame(top)
     toolbar.pack(fill="x", padx=10, pady=(10, 6))
@@ -8442,7 +8525,9 @@ def _open_plugin_manager_dialog(app, root, tk, ttk, messagebox, filedialog):
                              command=on_install_bundled)
     _i18n_widgets.append((bundled_btn, 'text', 'plugin.bundled_btn'))
     bundled_btn.pack(side="left", padx=(12, 0))
-    _iw_7259 = ttk.Label(toolbar, text=i18n.t('plugin.bundled_hint'))
+    # 提示文案较长, wraplength 控制换行避免把工具栏撑出窗口
+    _iw_7259 = ttk.Label(toolbar, text=i18n.t('plugin.bundled_hint'),
+                         wraplength=400, justify="left")
     _iw_7259.pack(side="left", padx=(6, 0))
     _i18n_widgets.append((_iw_7259, 'text', 'plugin.bundled_hint'))
 
@@ -8453,23 +8538,30 @@ def _open_plugin_manager_dialog(app, root, tk, ttk, messagebox, filedialog):
     # 左侧: 已安装插件
     installed_frame = ttk.LabelFrame(middle, text=i18n.t('plugin.installed_tab', profile=profile))
     _i18n_widgets.append((installed_frame, 'text', 'plugin.installed_tab'))
-    # 左:右 = 1:2, 右侧看到更多结果且版本列有空间; 窗口已加宽到 1160, 权重无需过于悬殊 (2026-09-10)
+    # 左:右 = 1:1, 左侧新增「功能描述」列需要空间; 右侧版本/描述列宽相应略收窄保持不截断
     middle.add(installed_frame, weight=1)
     # 列表区: 左 Treeview + 右垂直滚动条 (方便上下滑动)
     installed_body = ttk.Frame(installed_frame)
     installed_body.pack(fill="both", expand=True, padx=6, pady=6)
     # selectmode="extended": 允许多选 (Ctrl+点击 逐个选, Shift+点击 连选)
-    installed_tree = ttk.Treeview(installed_body, columns=("version", "compat", "state"),
+    # description = 已安装插件 package.json 的 description (功能描述列)
+    installed_tree = ttk.Treeview(installed_body,
+                                  columns=("version", "compat", "state", "description"),
                                   show="tree headings", selectmode="extended")
     installed_tree.heading("#0", text=i18n.t('plugin.column_name'))
     installed_tree.heading("version", text=i18n.t('plugin.column_version'))
     installed_tree.heading("compat", text=i18n.t('plugin.column_compat'))
     installed_tree.heading("state", text=i18n.t('plugin.column_status'))
-    # 列宽保持原版 (2026-09-18: 恢复 layout, latest 不再是独立列而是 ★ 标记)
-    installed_tree.column("#0", width=120)
-    installed_tree.column("version", width=66, anchor="center")
-    installed_tree.column("compat", width=88, anchor="center")
-    installed_tree.column("state", width=52, anchor="center")
+    installed_tree.heading("description", text=i18n.t('plugin.column_desc'))
+    # 列宽: latest 不是独立列而是 ★ 标记; 功能描述列放最后并允许拉伸
+    installed_tree.column("#0", width=130)
+    installed_tree.column("version", width=60, anchor="center")
+    installed_tree.column("compat", width=76, anchor="center")
+    installed_tree.column("state", width=48, anchor="center")
+    installed_tree.column("description", width=200, anchor="w")
+    # 状态着色: 已启用绿色 / 已停用红色 (配合 refresh_installed 里的行 tag)
+    installed_tree.tag_configure("state_enabled", foreground="#15803d")
+    installed_tree.tag_configure("state_disabled", foreground="#dc2626")
     installed_scrollbar = ttk.Scrollbar(installed_body, orient="vertical",
                                         command=installed_tree.yview)
     installed_tree.configure(yscrollcommand=installed_scrollbar.set)
@@ -8481,10 +8573,21 @@ def _open_plugin_manager_dialog(app, root, tk, ttk, messagebox, filedialog):
     remove_btn = ttk.Button(installed_buttons, text=i18n.t('plugin.batch_remove'), command=on_remove)
     _i18n_widgets.append((remove_btn, 'text', 'plugin.batch_remove'))
     remove_btn.pack(side="left")
-    enable_btn = ttk.Button(installed_buttons, text=i18n.t('plugin.batch_enable'), command=lambda: on_toggle(True))
+    # 启用/停用按钮用 tk.Button 显式着色 (绿=启用, 红=停用; ttk 的 Windows 主题会忽略背景色)
+    enable_btn = tk.Button(installed_buttons, text=i18n.t('plugin.batch_enable'),
+                           command=lambda: on_toggle(True),
+                           foreground="#ffffff", background="#16a34a",
+                           activeforeground="#ffffff", activebackground="#15803d",
+                           disabledforeground="#e5e7eb",
+                           relief="solid", borderwidth=1, cursor="hand2", padx=8, pady=2)
     _i18n_widgets.append((enable_btn, 'text', 'plugin.batch_enable'))
     enable_btn.pack(side="left", padx=(6, 0))
-    disable_btn = ttk.Button(installed_buttons, text=i18n.t('plugin.batch_disable'), command=lambda: on_toggle(False))
+    disable_btn = tk.Button(installed_buttons, text=i18n.t('plugin.batch_disable'),
+                            command=lambda: on_toggle(False),
+                            foreground="#ffffff", background="#dc2626",
+                            activeforeground="#ffffff", activebackground="#b91c1c",
+                            disabledforeground="#e5e7eb",
+                            relief="solid", borderwidth=1, cursor="hand2", padx=8, pady=2)
     _i18n_widgets.append((disable_btn, 'text', 'plugin.batch_disable'))
     disable_btn.pack(side="left", padx=(6, 0))
     refresh_btn = ttk.Button(installed_buttons, text=i18n.t('plugin.refresh'), command=on_refresh_installed)
@@ -8501,7 +8604,7 @@ def _open_plugin_manager_dialog(app, root, tk, ttk, messagebox, filedialog):
     # 右侧: 搜索结果
     search_frame = ttk.LabelFrame(middle, text=i18n.t('plugin.search_tab'))
     _i18n_widgets.append((search_frame, 'text', 'plugin.search_tab'))
-    middle.add(search_frame, weight=2)
+    middle.add(search_frame, weight=1)
     # 列表区: 左 Treeview + 右垂直滚动条 (方便上下滑动)
     search_body = ttk.Frame(search_frame)
     search_body.pack(fill="both", expand=True, padx=6, pady=6)
@@ -8512,10 +8615,10 @@ def _open_plugin_manager_dialog(app, root, tk, ttk, messagebox, filedialog):
     search_tree.heading("description", text=i18n.t('plugin.column_desc'))
     # 列宽留足余量: 总和需明显小于面板宽度, 否则 pack 会把右侧滚动条压缩成 1x1.
     # 版本列会显示 "v0.48.0 [预估兼容]" 这类较长文本, 需要显著加宽 (2026-09-10 去掉分类列后调整).
-    search_tree.column("#0", width=150)
-    search_tree.column("source", width=52, anchor="center")
-    search_tree.column("version", width=160, anchor="center")
-    search_tree.column("description", width=190, stretch=True)
+    search_tree.column("#0", width=140)
+    search_tree.column("source", width=48, anchor="center")
+    search_tree.column("version", width=150, anchor="center")
+    search_tree.column("description", width=180, stretch=True)
     search_scrollbar = ttk.Scrollbar(search_body, orient="vertical",
                                      command=search_tree.yview)
     search_tree.configure(yscrollcommand=search_scrollbar.set)
@@ -8563,30 +8666,132 @@ def _open_plugin_manager_dialog(app, root, tk, ttk, messagebox, filedialog):
     ttk.Label(top, textvariable=plugin_status, font=("Microsoft YaHei", 9),
               foreground="#555555").pack(side="bottom", fill="x", padx=10, pady=(0, 8), anchor="w")
 
-    # 右键菜单: 已安装列表 -> npm 页面 / 复制包名 (内置插件更新在打开窗口时自动进行,
-    # 无需单独入口); 搜索列表 -> 对应网页 (npm / GitHub) 或复制包名
+    # ---------- 悬停完整描述气泡 (左右两个列表通用) ----------
+    def attach_description_tooltip(treeview):
+        """鼠标悬停在 Treeview 某行约 450ms 后弹出小气泡显示该行 description 列完整文本。
+        左右列表共用: 移出/点击/滚轮/切换行时隐藏; description 为空时不弹。"""
+        tip_state = {
+            "pending": None,      # 延迟显示用的 after id
+            "row_id": None,       # 当前指针所在行
+            "window": None,       # 气泡 Toplevel (懒创建, 复用)
+            "label": None,
+        }
+
+        def hide_tooltip():
+            if tip_state["pending"] is not None:
+                try:
+                    treeview.after_cancel(tip_state["pending"])
+                except Exception:
+                    pass
+                tip_state["pending"] = None
+            if tip_state["window"] is not None:
+                tip_state["window"].withdraw()
+
+        def show_tooltip(text, pointer_x, pointer_y):
+            if tip_state["window"] is None:
+                window = tk.Toplevel(top)
+                window.withdraw()
+                window.overrideredirect(True)
+                window.attributes("-topmost", True)
+                label = tk.Label(window, text="", background="#ffffe1", foreground="#222222",
+                                 relief="solid", borderwidth=1, padx=6, pady=4,
+                                 wraplength=420, justify="left", anchor="w",
+                                 font=("Microsoft YaHei", 9))
+                label.pack()
+                tip_state["window"] = window
+                tip_state["label"] = label
+            tip_state["label"].config(text=text)
+            window = tip_state["window"]
+            window.deiconify()
+            window.update_idletasks()
+            tip_width = window.winfo_reqwidth()
+            tip_height = window.winfo_reqheight()
+            screen_width = window.winfo_screenwidth()
+            screen_height = window.winfo_screenheight()
+            tip_x = min(pointer_x + 14, max(0, screen_width - tip_width - 8))
+            tip_y = min(pointer_y + 18, max(0, screen_height - tip_height - 8))
+            window.geometry("+%d+%d" % (tip_x, tip_y))
+
+        def on_motion(event):
+            row_id = treeview.identify_row(event.y)
+            if row_id == tip_state["row_id"]:
+                return
+            tip_state["row_id"] = row_id
+            hide_tooltip()
+            if not row_id:
+                return
+            try:
+                description_text = treeview.set(row_id, "description")
+            except Exception:
+                return
+            if not str(description_text or "").strip():
+                return
+            pointer_x = event.x_root
+            pointer_y = event.y_root
+            def show_if_still_hovered():
+                tip_state["pending"] = None
+                if tip_state["row_id"] == row_id:
+                    show_tooltip(description_text, pointer_x, pointer_y)
+            tip_state["pending"] = treeview.after(450, show_if_still_hovered)
+
+        def on_leave(_event=None):
+            tip_state["row_id"] = None
+            hide_tooltip()
+
+        treeview.bind("<Motion>", on_motion)
+        treeview.bind("<Leave>", on_leave)
+        treeview.bind("<Button-1>", on_leave, add="+")
+        treeview.bind("<Button-3>", on_leave, add="+")
+        treeview.bind("<MouseWheel>", on_leave, add="+")
+        treeview.bind("<Button-4>", on_leave, add="+")
+        treeview.bind("<Button-5>", on_leave, add="+")
+
+    # 右键菜单: 已安装列表 -> 更新插件 / 启用·停用 / 卸载 / npm 页面 / 复制包名;
+    # 搜索列表 -> 对应网页 (npm / GitHub) 或复制包名
     def on_installed_right_click(event):
-        """已安装列表右键: 打开 npm 页面 / 复制包名"""
+        """已安装列表右键: 更新插件 / 启用·停用 / 卸载 / 打开 npm 页面 / 复制包名。
+
+        支持多选: 右键点在已选中的行上时保留原多选 (操作作用于全部选中项),
+        点在未选中的行上则只选该行。启用/停用项按选中项当前状态动态出现:
+        选中的里有已启用 → 显示「停用」; 有已停用 → 显示「启用」。"""
         row_id = installed_tree.identify_row(event.y)
         if not row_id:
             return
-        installed_tree.selection_set(row_id)
-        package_name = installed_item_urls.get(row_id)
-        if not package_name:
+        clicked_package_name = installed_item_urls.get(row_id)
+        if not clicked_package_name:
             return
+        if row_id not in installed_tree.selection():
+            installed_tree.selection_set(row_id)
+        selected_states = [app.get_plugin_state(package_name, profile)
+                           for package_name in _collect_selected_package_names()]
         context_menu = tk.Menu(top, tearoff=0)
+        context_menu.add_command(label=i18n.t('plugin.menu_update'),
+                                 command=on_update_from_context)
+        if "disabled" in selected_states:
+            context_menu.add_command(label=i18n.t('plugin.menu_enable'),
+                                     command=lambda: on_toggle(True))
+        if "enabled" in selected_states:
+            context_menu.add_command(label=i18n.t('plugin.menu_disable'),
+                                     command=lambda: on_toggle(False))
+        context_menu.add_command(label=i18n.t('plugin.menu_remove'),
+                                 command=on_remove)
+        context_menu.add_separator()
         context_menu.add_command(
             label=i18n.t('plugin.menu_open_npm_page'),
             command=lambda: webbrowser.open(
-                "https://www.npmjs.com/package/%s" % urllib.parse.quote(package_name)))
+                "https://www.npmjs.com/package/%s" % urllib.parse.quote(clicked_package_name)))
         context_menu.add_command(label=i18n.t('plugin.menu_copy_name'),
-                                 command=lambda: root.clipboard_append(package_name))
+                                 command=lambda: root.clipboard_append(clicked_package_name))
         context_menu.tk_popup(event.x_root, event.y_root)
 
     installed_tree.bind("<Button-3>", on_installed_right_click)
     search_tree.bind("<Button-3>",
                      lambda event: on_plugin_right_click(search_tree,
                                                          search_item_urls, event))
+    # 悬停完整描述气泡: 左右两个列表都挂上 (描述列常被列宽截断, 悬停看全文)
+    # 在右键绑定之后挂: helper 内部用 add="+" 追加 Button-3 收起气泡, 不覆盖右键菜单
+    attach_description_tooltip(installed_tree)
+    attach_description_tooltip(search_tree)
 
     # 初始刷新已安装列表; 回车触发搜索
     refresh_installed()
