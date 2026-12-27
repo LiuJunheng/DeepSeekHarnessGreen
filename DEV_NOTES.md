@@ -720,7 +720,7 @@
 
 ## 九、内置插件
 
-全部 14 款内置插件的功能说明、配置、安装方法等已统一在插件自身 README 里维护：`plugins/<插件名>/README.md`。各插件 `package.json` 的 `description` 会作为「功能描述」列显示在启动器插件管理的已安装列表中（读已装副本，同步源码后生效），**功能变更时须同步核对描述**，避免与实际行为不符（2026-12-25 审计修正：`dsh-archive-purge` 的 WebUI 页实为只读、删除/恢复在启动器 GUI；`dsh-rules` 补 WebUI 编辑与默认关闭；`dsh-sidebar-lite` 补旧版默认停用；其余补齐关键能力/默认状态）。另：`dsh-rules/package.json` 的 `license` 仍写 MIT，与项目「全部内置插件 Apache-2.0」的口径不一致，待确认后统一。
+全部 14 款内置插件的功能说明、配置、安装方法等已统一在插件自身 README 里维护：`plugins/<插件名>/README.md`。各插件 `package.json` 的 `description` 会作为「功能描述」列显示在启动器插件管理的已安装列表中（读已装副本，同步源码后生效），**功能变更时须同步核对描述**，避免与实际行为不符（2026-12-25 审计修正：`dsh-archive-purge` 的 WebUI 页实为只读、删除/恢复在启动器 GUI；`dsh-rules` 补 WebUI 编辑与默认关闭；`dsh-sidebar-lite` 补旧版默认停用；其余补齐关键能力/默认状态）。全部内置插件的 `license` 统一为 Apache-2.0（2026-12-27 已将 `dsh-rules/package.json` 原误写的 MIT 更正为 Apache-2.0）。
 
 launcher.py 侧注意事项（插件集成相关）：
 
