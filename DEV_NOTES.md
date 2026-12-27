@@ -30,7 +30,7 @@
 
 ## 二、当前状态（版本 / 发布 / 仓库）
 
-* **版本唯一来源 = launcher.py** **`GREEN_VERSION`**；`GREEN_VERSION_DATE` 由 `release_upload.py` 打包当天自动回写（禁止预写未来日期）。zip 名与发布均以此为准。当前版本 **v1.0.54**（新增内置插件 dsh-virtual-desktop·虚拟桌面 CUA，标注为试验测试版：隐藏桌面运行 CUA、WebUI 预览小窗、人工接管输入、手动启动与兼容配置、通用 Win32 原生菜单支持）。**2026-12-25 起该插件改为默认停用**（v1.0.54 发布时曾默认启用；源码 `package.json` 已标 `launcher.defaultDisabled: true`，老用户升级同步时由 `update_bundled_plugins()` 一次性移入停用列表），待下次发版随绿色版外围同步生效。
+* **版本唯一来源 = launcher.py** **`GREEN_VERSION`**；`GREEN_VERSION_DATE` 由 `release_upload.py` 打包当天自动回写（禁止预写未来日期）。zip 名与发布均以此为准。当前版本 **v1.0.55**（2026-12-27 发布）：虚拟桌面 CUA 插件（dsh-virtual-desktop，试验测试版）改为**默认停用**（源码 `package.json` 标 `launcher.defaultDisabled: true`，新装与老用户升级同步时由 `update_bundled_plugins()` 一次性移入停用列表，需要时在插件管理手动启用）；插件管理增强：已安装列表右键菜单支持「更新插件 / 启用·停用 / 卸载插件」，状态列与启停按钮红绿着色（绿=已启用、红=已停用），已安装与搜索列表新增「功能描述」列并支持悬停完整描述气泡；工具栏提示与中英文 README 补充「内置插件停用即可完全不加载、无需特意卸载」；核对修正 14 个内置插件 package.json 描述。上一版本 v1.0.54 的虚拟桌面 CUA 试验版能力（隐藏桌面运行 CUA、预览小窗、人工接管、手动启动与兼容配置、通用 Win32 原生菜单）保留，仅默认状态改为停用。
 
 * **形态**：tkinter 启动器 + 便携 Node/Python + 绿色 zip 分发 + 内置桌面壳 + 双通道自更新。
 
