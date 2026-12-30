@@ -87,23 +87,49 @@ function readJsonBody(req) {
  * @param {string} [sessionId] - 会话 id, 用于优先匹配该会话所属的工作区。
  * @returns {string} 工作区根绝对路径, 找不到时返回空串。
  */
+/**
+ * 取一个工作区的主目录 (兼容 dsh 0.3.x 与 0.4.x):
+ *   - dsh 0.4.x 工作区环境模型移除了 Workspace.path, 主目录改由
+ *     defaultEnvironmentId + workspaceRegistry.environments.mainDirectory(id) 获取;
+ *   - 旧版 dsh 直接使用工作区实体的 path 字段。
+ * @param {object} ctx - cordis 宿主上下文。
+ * @param {object} workspace - 工作区实体。
+ * @returns {string} 工作区主目录绝对路径, 取不到时返回空串。
+ */
+function workspaceMainDirectoryOf(ctx, workspace) {
+	if (!workspace || typeof workspace !== "object") return "";
+	// 1) dsh 0.4.x+: 工作区环境模型, 主目录由默认环境提供 (mainDirectory 为同步方法)。
+	try {
+		const registry = ctx && typeof ctx.get === "function" ? ctx.get("workspaceRegistry") : undefined;
+		const environments = registry && registry.environments;
+		if (environments && typeof environments.mainDirectory === "function"
+			&& typeof workspace.defaultEnvironmentId === "string" && workspace.defaultEnvironmentId !== "") {
+			const directory = environments.mainDirectory(workspace.defaultEnvironmentId);
+			if (typeof directory === "string" && directory !== "") return directory;
+		}
+	} catch { /* 新 API 不可用则回退旧字段 */ }
+	// 2) 旧版 dsh: 工作区实体自带 path 字段。
+	return typeof workspace.path === "string" ? workspace.path : "";
+}
+
 function workspaceRootOf(ctx, sessionId) {
 	try {
 		const registry = ctx.get("workspaceRegistry");
 		const workspaces = registry && typeof registry.list === "function" ? registry.list() : [];
 		if (typeof sessionId === "string" && sessionId !== "") {
-			// 优先找 sessionId 所属的工作区 (会话 header.cwd 与工作区 path 同源)。
+			// 优先找 sessionId 所属的工作区 (会话 header.cwd 与工作区主目录同源)。
 			for (const workspace of workspaces) {
 				if (workspace && Array.isArray(workspace.sessionIds)
-					&& workspace.sessionIds.includes(sessionId)
-					&& typeof workspace.path === "string" && workspace.path !== "") {
-					return workspace.path;
+					&& workspace.sessionIds.includes(sessionId)) {
+					const directory = workspaceMainDirectoryOf(ctx, workspace);
+					if (directory !== "") return directory;
 				}
 			}
 		}
 		// 其次: 注册表第一个工作区 (最新创建的在前)。
-		if (workspaces.length > 0 && typeof workspaces[0].path === "string" && workspaces[0].path !== "") {
-			return workspaces[0].path;
+		if (workspaces.length > 0) {
+			const directory = workspaceMainDirectoryOf(ctx, workspaces[0]);
+			if (directory !== "") return directory;
 		}
 	} catch { /* workspaceRegistry 服务不可用则忽略 */ }
 	// 次选: sandboxPolicy.workspaceRoot (配置显式设置的值; 未设置时默认 process.cwd()=runtime\dsh)。

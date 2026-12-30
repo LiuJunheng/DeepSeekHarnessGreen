@@ -31,6 +31,31 @@ function dshHome() {
 	return process.env.DSH_HOME || join(homedir(), ".dsh");
 }
 
+/**
+ * 取一个工作区的主目录 (兼容 dsh 0.3.x 与 0.4.x):
+ *   - dsh 0.4.x 工作区环境模型移除了 Workspace.path, 主目录改由
+ *     defaultEnvironmentId + workspaceRegistry.environments.mainDirectory(id) 获取;
+ *   - 旧版 dsh 直接使用工作区实体的 path 字段。
+ * @param {object} ctx - cordis 宿主上下文。
+ * @param {object} workspace - 工作区实体。
+ * @returns {string} 工作区主目录绝对路径, 取不到时返回空串。
+ */
+function workspaceMainDirectoryOf(ctx, workspace) {
+	if (!workspace || typeof workspace !== "object") return "";
+	// 1) dsh 0.4.x+: 工作区环境模型, 主目录由默认环境提供 (mainDirectory 为同步方法)。
+	try {
+		const registry = ctx && typeof ctx.get === "function" ? ctx.get("workspaceRegistry") : undefined;
+		const environments = registry && registry.environments;
+		if (environments && typeof environments.mainDirectory === "function"
+			&& typeof workspace.defaultEnvironmentId === "string" && workspace.defaultEnvironmentId !== "") {
+			const directory = environments.mainDirectory(workspace.defaultEnvironmentId);
+			if (typeof directory === "string" && directory !== "") return directory;
+		}
+	} catch { /* 新 API 不可用则回退旧字段 */ }
+	// 2) 旧版 dsh: 工作区实体自带 path 字段。
+	return typeof workspace.path === "string" ? workspace.path : "";
+}
+
 function sendJson(res, status, payload) {
 	const body = JSON.stringify(payload);
 	res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
@@ -146,7 +171,7 @@ async function listArchived(ctx) {
 		for (const entity of registry.list()) {
 			if (entity.sessionIds.includes(id)) {
 				workspaceTitle = entity.title;
-				workspacePath = entity.path;
+				workspacePath = workspaceMainDirectoryOf(ctx, entity);
 				break;
 			}
 		}

@@ -136,10 +136,19 @@ function parseLogText(text, label) {
 
 function compressFrame(text) { return zlib.zstdCompressSync(Buffer.from(text, "utf8"), ZSTD_CHECKSUM_PARAMS); }
 
-async function detectRootEncoding(sessionsRoot) {
+/**
+ * 探测现有会话持久化布局 (兼容不同 dsh 版本):
+ *   - 文件名: v0 用 session.jsonl(.zstd), v1+ 用 session.vN.jsonl(.zstd) (当前 dsh 0.3/0.4 为 v4);
+ *   - 压缩: 已有 .zstd 文件则用 zstd, 仅明文则用 none。
+ * @param {string} sessionsRoot - DSH_HOME/sessions 目录。
+ * @returns {{compression: string, suffix: (string|null), foundExisting: boolean}}
+ *   suffix 为 ".v4" 这样的版本后缀; 未发现任何历史会话时为 null, 由导入 header.version 决定。
+ */
+async function detectSessionStorageLayout(sessionsRoot) {
 	let sawZstd = false, sawPlain = false;
+	let maxVersion = null;
 	let projects;
-	try { projects = await readdir(sessionsRoot, { withFileTypes: true }); } catch { return "zstd"; }
+	try { projects = await readdir(sessionsRoot, { withFileTypes: true }); } catch { return { compression: "zstd", suffix: null, foundExisting: false }; }
 	for (const project of projects) {
 		if (!project.isDirectory()) continue;
 		let dirs;
@@ -147,12 +156,34 @@ async function detectRootEncoding(sessionsRoot) {
 		for (const d of dirs) {
 			if (!d.isDirectory()) continue;
 			const dir = join(sessionsRoot, project.name, d.name);
-			if (!sawZstd) sawZstd = await exists(join(dir, "session.jsonl.zstd"));
-			if (!sawPlain) sawPlain = await exists(join(dir, "session.jsonl"));
+			let files;
+			try { files = await readdir(dir, { withFileTypes: true }); } catch { continue; }
+			for (const file of files) {
+				if (!file.isFile()) continue;
+				const match = /^session(?:\.v(\d+))?\.jsonl(\.zstd)?$/.exec(file.name);
+				if (match === null) continue;
+				if (match[2] !== undefined) sawZstd = true;
+				else sawPlain = true;
+				if (match[1] !== undefined) {
+					const version = Number(match[1]);
+					if (Number.isInteger(version) && (maxVersion === null || version > maxVersion)) maxVersion = version;
+				}
+			}
 		}
-		if (sawZstd && sawPlain) return "zstd";
 	}
-	return sawPlain && !sawZstd ? "none" : "zstd";
+	const foundExisting = sawZstd || sawPlain;
+	return {
+		compression: sawPlain && !sawZstd ? "none" : "zstd",
+		suffix: maxVersion !== null ? ".v" + maxVersion : (foundExisting ? "" : null),
+		foundExisting,
+	};
+}
+
+/** 按探测到的布局/会话 header 版本决定落盘文件名后缀 (v0 无后缀, v1+ 为 .vN)。 */
+function storageSuffixFor(layout, header) {
+	if (layout.suffix !== null && layout.suffix !== undefined) return layout.suffix;
+	const version = header && Number.isInteger(header.version) ? header.version : 4;
+	return version > 0 ? ".v" + version : "";
 }
 
 async function exists(p) { try { await stat(p); return true; } catch { return false; } }
@@ -175,9 +206,9 @@ async function atomicWrite(target, data) {
 	try { await rename(tmp, target); } catch (error) { await rm(tmp, { force: true }).catch(() => {}); throw error; }
 }
 
-async function writeArtifact(sessionsRoot, cwd, id, text, compression) {
+async function writeArtifact(sessionsRoot, cwd, id, text, compression, suffix) {
 	const dir = join(sessionsRoot, projectKey(cwd), encodeSegment(id));
-	const file = join(dir, compression === "none" ? "session.jsonl" : "session.jsonl.zstd");
+	const file = join(dir, "session" + (suffix || "") + (compression === "none" ? ".jsonl" : ".jsonl.zstd"));
 	if (await exists(file)) return null;
 	const lines = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 	const nl = lines.endsWith("\n") ? "" : "\n";
@@ -200,23 +231,65 @@ async function writeAttachment(attachmentsRoot, attachmentId, data) {
 	catch (error) { return { status: "error", reason: String((error && error.message) || error) }; }
 }
 
+/**
+ * 取一个工作区的主目录 (兼容 dsh 0.3.x 与 0.4.x):
+ *   - dsh 0.4.x 工作区环境模型移除了 Workspace.path, 主目录改由
+ *     defaultEnvironmentId + workspaceRegistry.environments.mainDirectory(id) 获取;
+ *   - 旧版 dsh 直接使用工作区实体的 path 字段。
+ * @param {object} ctx - cordis 宿主上下文。
+ * @param {object} workspace - 工作区实体。
+ * @returns {string} 工作区主目录绝对路径, 取不到时返回空串。
+ */
+function workspaceMainDirectoryOf(ctx, workspace) {
+	if (!workspace || typeof workspace !== "object") return "";
+	// 1) dsh 0.4.x+: 工作区环境模型, 主目录由默认环境提供 (mainDirectory 为同步方法)。
+	try {
+		const registry = ctx && typeof ctx.get === "function" ? ctx.get("workspaceRegistry") : undefined;
+		const environments = registry && registry.environments;
+		if (environments && typeof environments.mainDirectory === "function"
+			&& typeof workspace.defaultEnvironmentId === "string" && workspace.defaultEnvironmentId !== "") {
+			const directory = environments.mainDirectory(workspace.defaultEnvironmentId);
+			if (typeof directory === "string" && directory !== "") return directory;
+		}
+	} catch { /* 新 API 不可用则回退旧字段 */ }
+	// 2) 旧版 dsh: 工作区实体自带 path 字段。
+	return typeof workspace.path === "string" ? workspace.path : "";
+}
+
 async function attachSessionToWorkspace(ctx, sessionId, cwd) {
 	const registry = ctx.workspaceRegistry;
 	if (registry === void 0) return null;
 	let canonical;
 	try { canonical = await realpath(cwd); } catch { return null; }
 	let workspace = void 0;
-	for (const w of registry.list()) { try { if (await realpath(w.path) === canonical) { workspace = w; break; } } catch {} }
-	if (workspace === void 0) { try { workspace = registry.create(canonical, undefined); } catch { return null; } }
-	try { await workspace.attachSession(sessionId); return { id: workspace.id, title: workspace.title, path: workspace.path }; }
-	catch (error) { return { id: workspace.id, title: workspace.title, path: workspace.path, attachError: String((error && error.message) || error) }; }
+	// dsh 0.4.x 提供异步 resolveByPath; 旧版没有该方法则遍历工作区主目录匹配。
+	if (typeof registry.resolveByPath === "function") {
+		try { workspace = await registry.resolveByPath(canonical); } catch { workspace = void 0; }
+	}
+	if (workspace === void 0) {
+		for (const candidate of registry.list()) {
+			try {
+				const directory = workspaceMainDirectoryOf(ctx, candidate);
+				if (directory !== "" && await realpath(directory) === canonical) { workspace = candidate; break; }
+			} catch { /* 忽略单个工作区读取失败 */ }
+		}
+	}
+	if (workspace === void 0) {
+		// registry.create() 在 dsh 0.3.x / 0.4.x 均为 async, 必须 await 后才能拿到工作区实体。
+		try { workspace = await registry.create(canonical, undefined); } catch { return null; }
+	}
+	if (workspace === void 0 || workspace === null) return null;
+	const workspacePath = workspaceMainDirectoryOf(ctx, workspace) || canonical;
+	try { await workspace.attachSession(sessionId); return { id: workspace.id, title: workspace.title, path: workspacePath }; }
+	catch (error) { return { id: workspace.id, title: workspace.title, path: workspacePath, attachError: String((error && error.message) || error) }; }
 }
 
 /** 导入核心入口 (ZIP 或原始 JSONL → DSH 持久化目录)。 */
 async function importPayload(ctx, body, options = {}) {
 	const sessionsRoot = join(dshHome(), "sessions");
 	const attachmentsRoot = join(dshHome(), "attachments", "v1");
-	const compression = options.compression || await detectRootEncoding(sessionsRoot);
+	const layout = options.layout || await detectSessionStorageLayout(sessionsRoot);
+	const compression = options.compression || layout.compression;
 	let logs = [], media = [];
 
 	if (isZipBuffer(body)) {
@@ -245,7 +318,8 @@ async function importPayload(ctx, body, options = {}) {
 	for (const { header, body: bodyLines, label } of parsed) {
 		if (await sessionExists(sessionsRoot, header.id)) { skipped.push({ id: header.id, label, status: "exists", reason: "该会话 id 已存在" }); continue; }
 		const text = JSON.stringify(header) + "\n" + bodyLines.join("\n") + "\n";
-		const file = await writeArtifact(sessionsRoot, header.cwd ?? "", header.id, text, compression);
+		const suffix = storageSuffixFor(layout, header);
+		const file = await writeArtifact(sessionsRoot, header.cwd ?? "", header.id, text, compression, suffix);
 		if (file === null) { skipped.push({ id: header.id, label, status: "exists", reason: "目标文件已存在" }); continue; }
 		imported.push({ id: header.id, label, cwd: header.cwd ?? null, events: bodyLines.length, file });
 	}
@@ -262,7 +336,7 @@ async function importPayload(ctx, body, options = {}) {
 	for (const s of imported) { const w = await attachSessionToWorkspace(ctx, s.id, s.cwd); if (w !== null) workspaces.push({ id: s.id, workspace: w }); }
 	const root = parsed[0].header;
 	return {
-		ok: true, compression, sessionId: root.id, cwd: root.cwd ?? null,
+		ok: true, compression, suffix: storageSuffixFor(layout, root), sessionId: root.id, cwd: root.cwd ?? null,
 		imported: imported.map((s) => ({ id: s.id, label: s.label, events: s.events })),
 		skipped, media: { imported: mediaResults.imported, exists: mediaResults.exists, skipped: mediaResults.skipped },
 		workspaces, note: "导入完成。请重启 DSH 服务以刷新会话列表（会话列表在启动时从持久化目录加载）。"

@@ -108,6 +108,79 @@ function resolveDshHome() {
 	return process.env.DSH_HOME || join(homedir(), ".dsh");
 }
 
+/**
+ * 取一个工作区的主目录 (兼容 dsh 0.3.x 与 0.4.x):
+ *   - dsh 0.4.x 工作区环境模型移除了 Workspace.path, 主目录改由
+ *     defaultEnvironmentId + workspaceRegistry.environments.mainDirectory(id) 获取;
+ *   - 旧版 dsh 直接使用工作区实体的 path 字段。
+ * @param {object} scopeContext - cordis 宿主上下文。
+ * @param {object} workspace - 工作区实体。
+ * @returns {string} 工作区主目录绝对路径, 取不到时返回空串。
+ */
+function workspaceMainDirectoryOf(scopeContext, workspace) {
+	if (!workspace || typeof workspace !== "object") return "";
+	// 1) dsh 0.4.x+: 工作区环境模型, 主目录由默认环境提供 (mainDirectory 为同步方法)。
+	try {
+		const registry = scopeContext && typeof scopeContext.get === "function" ? scopeContext.get("workspaceRegistry") : undefined;
+		const environments = registry && registry.environments;
+		if (environments && typeof environments.mainDirectory === "function"
+			&& typeof workspace.defaultEnvironmentId === "string" && workspace.defaultEnvironmentId !== "") {
+			const directory = environments.mainDirectory(workspace.defaultEnvironmentId);
+			if (typeof directory === "string" && directory !== "") return directory;
+		}
+	} catch { /* 新 API 不可用则回退旧字段 */ }
+	// 2) 旧版 dsh: 工作区实体自带 path 字段。
+	return typeof workspace.path === "string" ? workspace.path : "";
+}
+
+/** 规范化会话 id: 去掉可能存在的 "session-" 前缀 (投影缓存文件名固定为 session-<uuid>.json)。 */
+function normalizeSessionId(sessionId) {
+	return typeof sessionId === "string" && sessionId.startsWith("session-")
+		? sessionId.slice("session-".length)
+		: sessionId;
+}
+
+/**
+ * 从投影缓存磁盘文件读取持久化(冷)会话标题 (兼容 dsh 0.3.x 与 0.4.x):
+ *   - dsh 0.4.1 移除了 sessionProjectionCache.cachedSnapshot / cachedPredecessorTitle 服务方法,
+ *     但投影缓存落盘位置与格式未变, 直接读 $DSH_HOME/storages/session_projcache/sessions/session-<uuid>.json;
+ *   - 新版格式 { version, record: { rows: { title: { ver, seq, val: "..." } } } };
+ *   - 旧版单文件格式 { tables: { sessions: { [id]: { rows: { title: { val } } } } } }。
+ * @param {string} sessionId - 会话 id。
+ * @returns {string} 会话标题, 读不到时返回空串。
+ */
+function readPersistedSessionTitle(sessionId) {
+	try {
+		const normalized = normalizeSessionId(sessionId);
+		if (typeof normalized !== "string" || normalized === "") return "";
+		const cacheDir = join(resolveDshHome(), "storages", "session_projcache", "sessions");
+		let raw;
+		try {
+			raw = readFileSync(join(cacheDir, "session-" + normalized + ".json"), "utf8");
+		} catch {
+			try {
+				raw = readFileSync(join(resolveDshHome(), "storages", "session_projcache.json"), "utf8");
+			} catch {
+				raw = null;
+			}
+		}
+		if (!raw) return "";
+		const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+		const data = JSON.parse(text);
+		if (data && data.record && data.record.rows && data.record.rows.title
+			&& typeof data.record.rows.title.val === "string") {
+			return data.record.rows.title.val.trim();
+		}
+		const rows = data && data.tables && data.tables.sessions;
+		if (rows && typeof rows === "object") {
+			const row = rows[sessionId] || rows[normalized];
+			const title = row && row.rows && row.rows.title && row.rows.title.val;
+			if (typeof title === "string") return title.trim();
+		}
+	} catch { /* 标题读取失败只影响展示, 不影响可见性功能 */ }
+	return "";
+}
+
 /** 从侧车文件加载可见性状态; 文件缺失/损坏时保持默认(全部仅本机可见)。 */
 function loadVisibilityState() {
 	stateFilePath = join(resolveDshHome(), "storages", STORAGE_FILE_NAME);
@@ -237,10 +310,14 @@ function collectVisibilityResources(scopeContext) {
 	const sessionWorkspaceMap = new Map();
 	const sessionIds = new Set();
 	for (const entity of workspaceEntities) {
-		if (entity === null || typeof entity !== "object" || entity.record === null || typeof entity.record !== "object") {
+		if (entity === null || typeof entity !== "object") {
 			continue;
 		}
-		const workspaceSessionIds = Array.isArray(entity.record.sessionIds) ? entity.record.sessionIds : [];
+		const record = entity.record !== null && typeof entity.record === "object" ? entity.record : {};
+		// dsh 0.4.x 的 record 仍是实例字段; 若未来移除则回退公开的 sessionIds getter。
+		const workspaceSessionIds = Array.isArray(record.sessionIds)
+			? record.sessionIds
+			: (Array.isArray(entity.sessionIds) ? entity.sessionIds : []);
 		for (const sessionId of workspaceSessionIds) {
 			if (typeof sessionId !== "string") {
 				continue;
@@ -440,6 +517,17 @@ function readJsonBody(request) {
 function readSessionTitle(scopeContext, session, header) {
 	try {
 		const sessionProjections = scopeContext.get("sessionProjections");
+		// 1) 存活会话: dsh 0.3.x / 0.4.x 都有 snapshot(session, keys), 直接折算 title
+		//    (0.4.1 已移除 cachedSnapshot, 不能只依赖旧缓存接口)。
+		if (session !== undefined && sessionProjections !== undefined
+			&& typeof sessionProjections.snapshot === "function") {
+			const folded = sessionProjections.snapshot(session, ["title"]);
+			if (folded !== undefined && folded.values !== undefined
+				&& typeof folded.values.title === "string" && folded.values.title !== "") {
+				return folded.values.title;
+			}
+		}
+		// 2) 旧版 dsh 的存活会话缓存快照 (仅作兼容兜底)。
 		if (session !== undefined && sessionProjections !== undefined
 			&& typeof sessionProjections.cachedSnapshot === "function") {
 			const cached = sessionProjections.cachedSnapshot(session);
@@ -447,14 +535,9 @@ function readSessionTitle(scopeContext, session, header) {
 				&& typeof cached.values.title === "string" && cached.values.title !== "") {
 				return cached.values.title;
 			}
-			if (typeof sessionProjections.snapshot === "function") {
-				const folded = sessionProjections.snapshot(session, ["title"]);
-				if (folded !== undefined && folded.values !== undefined
-					&& typeof folded.values.title === "string" && folded.values.title !== "") {
-					return folded.values.title;
-				}
-			}
 		}
+		// 3) 持久化(冷)会话: 旧版走投影缓存服务方法, 新版 (0.4.1+) 改读磁盘投影缓存文件。
+		const sessionId = header && typeof header.id === "string" ? header.id : "";
 		const projectionCache = scopeContext.get("sessionProjectionCache");
 		if (projectionCache !== undefined && typeof projectionCache.cachedSnapshot === "function") {
 			const cached = projectionCache.cachedSnapshot(header);
@@ -469,6 +552,10 @@ function readSessionTitle(scopeContext, session, header) {
 					return predecessor.values.title;
 				}
 			}
+		}
+		if (sessionId !== "") {
+			const persistedTitle = readPersistedSessionTitle(sessionId);
+			if (persistedTitle !== "") return persistedTitle;
 		}
 	} catch {
 		// 标题读取失败只影响展示, 不影响可见性功能
@@ -492,7 +579,10 @@ async function buildListPayload(scopeContext) {
 			continue;
 		}
 		const record = entity.record !== null && typeof entity.record === "object" ? entity.record : {};
-		const workspaceSessionIds = Array.isArray(record.sessionIds) ? record.sessionIds : [];
+		// dsh 0.4.x 的 record 仍是实例字段; 若未来移除则回退公开的 sessionIds getter。
+		const workspaceSessionIds = Array.isArray(record.sessionIds)
+			? record.sessionIds
+			: (Array.isArray(entity.sessionIds) ? entity.sessionIds : []);
 		workspaceById.set(entity.id, record.title !== undefined ? record.title : String(entity.id));
 		for (const sessionId of workspaceSessionIds) {
 			if (!sessionWorkspaceMap.has(sessionId)) {
@@ -502,7 +592,8 @@ async function buildListPayload(scopeContext) {
 		workspaces.push({
 			id: entity.id,
 			title: record.title !== undefined ? String(record.title) : "",
-			path: record.path !== undefined ? String(record.path) : "",
+			// dsh 0.4.x 移除了 record.path, 统一经兼容函数取工作区主目录。
+			path: workspaceMainDirectoryOf(scopeContext, entity),
 			sessionCount: workspaceSessionIds.length,
 			visible: isWorkspaceShared(entity.id),
 		});
