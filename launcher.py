@@ -128,6 +128,71 @@ def _acquire_single_instance(mutex_name=SINGLE_INSTANCE_MUTEX):
     return handle, True        # 本实例是第一个
 
 
+def _activate_window_handle(window_handle):
+    """把指定顶层窗口恢复显示并推到前台 (最小化/隐藏状态一并还原)。"""
+    if not window_handle:
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        user32.ShowWindow.restype = wintypes.BOOL
+        user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.BringWindowToTop.restype = wintypes.BOOL
+        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.ShowWindow(window_handle, 9)   # SW_RESTORE=9: 同时恢复最小化与隐藏(withdraw)状态
+        user32.SetForegroundWindow(window_handle)
+        user32.BringWindowToTop(window_handle)
+        return True
+    except Exception:
+        return False
+
+
+def _enumerate_top_level_windows():
+    """枚举当前桌面所有带标题的顶层窗口, 返回 [(窗口句柄, 标题, 进程号)]。
+
+    托盘左键恢复需要先判断"是否已经打开着 DSH 页面/桌面窗口", 找到后直接置前,
+    避免每次都用 webbrowser.open 新建页签或重复拉起桌面窗口。
+    """
+    if sys.platform != "win32":
+        return []
+    try:
+        user32 = ctypes.windll.user32
+        user32.EnumWindows.restype = wintypes.BOOL
+        user32.GetWindowTextLengthW.restype = ctypes.c_int
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        windows = []
+
+        def collect_window(window_handle, _lparam):
+            try:
+                title_length = user32.GetWindowTextLengthW(window_handle)
+                if title_length <= 0:
+                    return True
+                title_buffer = ctypes.create_unicode_buffer(title_length + 1)
+                user32.GetWindowTextW(window_handle, title_buffer, title_length + 1)
+                window_title = title_buffer.value.strip()
+                if not window_title:
+                    return True
+                process_id = wintypes.DWORD(0)
+                user32.GetWindowThreadProcessId(window_handle, ctypes.byref(process_id))
+                windows.append((window_handle, window_title, int(process_id.value)))
+            except Exception:
+                pass
+            return True
+
+        callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        callback = callback_type(collect_window)
+        user32.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
+        user32.EnumWindows(callback, 0)
+        return windows
+    except Exception:
+        return []
+
+
 def _activate_existing_launcher(window_title=WINDOW_TITLE):
     """把已运行的启动器窗口调到前台并恢复显示 (2026-08-16):
     覆盖两种状态: 正常显示 (被遮挡/最小化到任务栏/托盘图标在但窗口最小化)。
@@ -136,18 +201,10 @@ def _activate_existing_launcher(window_title=WINDOW_TITLE):
     user32 = ctypes.windll.user32
     user32.FindWindowW.restype = wintypes.HWND
     user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
-    user32.ShowWindow.restype = wintypes.BOOL
-    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-    user32.SetForegroundWindow.restype = wintypes.BOOL
-    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
-    user32.BringWindowToTop.argtypes = [wintypes.HWND]
-    hwnd = user32.FindWindowW(None, window_title)
-    if not hwnd:
+    window_handle = user32.FindWindowW(None, window_title)
+    if not window_handle:
         return False
-    user32.ShowWindow(hwnd, 9)   # SW_RESTORE=9: 同时恢复最小化与隐藏(withdraw)状态
-    user32.SetForegroundWindow(hwnd)
-    user32.BringWindowToTop(hwnd)
-    return True
+    return _activate_window_handle(window_handle)
 
 # 启动器主窗口尺寸 (2026-11-01):
 # 默认值只用于首次启动; 用户点「保存设置」时会把当时窗口尺寸记进 config.json,
@@ -7013,29 +7070,81 @@ class Launcher:
         except Exception:
             return False
 
-    def _focus_desktop_window(self):
+    def _find_window_handle_by_title(self, expected_title, wait_seconds=0.0):
+        """按精确标题查找顶层窗口句柄; 可等待窗口出现。
+
+        桌面壳进程刚拉起时窗口还没创建, 等待一小段时间能避免把"正在启动"
+        误判成"窗口丢失"而重复拉起第二个桌面窗口。
+        """
+        deadline = time.time() + max(0.0, wait_seconds)
+        while True:
+            for window_handle, window_title, _process_id in _enumerate_top_level_windows():
+                if window_title == expected_title:
+                    return window_handle
+            if time.time() >= deadline:
+                return None
+            time.sleep(0.15)
+
+    def _find_browser_dsh_window_handle(self):
+        """查找已经打开的 DSH 浏览器窗口句柄。
+
+        官方前端会把 document.title 设为「DeepSeek Harness」或「会话标题 — DeepSeek Harness」,
+        因此按标题包含产品名匹配; 排除启动器自身窗口(当前进程)与独立桌面窗口。
+        """
+        current_process_id = os.getpid()
+        for window_handle, window_title, process_id in _enumerate_top_level_windows():
+            if process_id == current_process_id:
+                continue
+            if window_title == DESKTOP_WINDOW_TITLE:
+                continue
+            if "deepseek harness" in window_title.lower():
+                return window_handle
+        return None
+
+    def _focus_browser_dsh_window(self):
+        """把已打开的 DSH 浏览器窗口置前; 找不到返回 False。"""
+        window_handle = self._find_browser_dsh_window_handle()
+        if not window_handle:
+            return False
+        return _activate_window_handle(window_handle)
+
+    def _focus_desktop_window(self, wait_seconds=0.0):
         """尽力让已存在的桌面壳窗口回到前台 (找不到窗口则返回 False, 由调用方决定是否重建)。
 
         桌面版是固定单实例, 手动再点「桌面窗口」时在线则聚焦, 不重复新建。
+        Args:
+            wait_seconds: 等待窗口出现的最长秒数(用于覆盖桌面壳刚启动尚未建窗的竞态)。
         Returns:
             bool: True 表示找到并尝试激活了既有窗口。
         """
         if sys.platform != "win32":
             return False
         try:
-            user32 = ctypes.windll.user32
-            user32.FindWindowW.restype = wintypes.HWND
-            user32.FindWindowW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
-            user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-            user32.SetForegroundWindow.argtypes = [wintypes.HWND]
-            window_handle = user32.FindWindowW(None, DESKTOP_WINDOW_TITLE)
+            window_handle = self._find_window_handle_by_title(DESKTOP_WINDOW_TITLE,
+                                                              wait_seconds=wait_seconds)
             if not window_handle:
                 return False
-            user32.ShowWindow(window_handle, 9)   # SW_RESTORE: 最小化/隐藏则还原
-            user32.SetForegroundWindow(window_handle)   # 尽力置前, 失败也无碍
-            return True
+            return _activate_window_handle(window_handle)
         except Exception:
             return False
+
+    def _focus_existing_ui_window(self):
+        """检测已经打开的 DSH 界面窗口并置前。
+
+        返回 "desktop"(独立桌面窗口) / "browser"(浏览器 DSH 页面) / None(未找到)。
+        托盘左键优先调用这里, 已打开界面时直接聚焦复用, 不再新建页签或重复拉起桌面壳。
+        """
+        if self._desktop_shell_alive():
+            if self._focus_desktop_window(wait_seconds=4.0):
+                return "desktop"
+        # PID 文件丢失/过期时仍按窗口标题兜底查找桌面窗口
+        desktop_handle = self._find_window_handle_by_title(DESKTOP_WINDOW_TITLE)
+        if desktop_handle:
+            _activate_window_handle(desktop_handle)
+            return "desktop"
+        if self._focus_browser_dsh_window():
+            return "browser"
+        return None
 
     def _find_pythonw(self):
         """定位便携版 pythonw.exe (GUI 子系统, 无控制台窗口); 找不到时回退系统 pythonw。
@@ -7140,7 +7249,8 @@ class Launcher:
             if self._desktop_shell_alive():
                 if force:
                     # 手动点「桌面窗口」: 已有则聚焦, 让用户"点了就看见", 不重复新建。
-                    if self._focus_desktop_window():
+                    # 等待窗口出现, 覆盖桌面壳刚启动但 WebView2 窗口尚未创建的竞态。
+                    if self._focus_desktop_window(wait_seconds=4.0):
                         self.log("独立桌面窗口已在运行, 已聚焦到该窗口")
                         return
                     # 找不到窗口(残留PID) → 按无窗口重建
@@ -7153,9 +7263,12 @@ class Launcher:
             self.launch_desktop_shell()
             return
 
-        # ---- 网页版(浏览器): 同地址 webbrowser.open 本身就会复用/聚焦已开标签 ----
+        # ---- 网页版(浏览器): 优先聚焦已打开的 DSH 页面窗口, 找不到再 webbrowser.open ----
         self._ui_open_state("browser")
         if not force and self.ui_is_open() and self._ui_open_state() == "browser":
+            if self._focus_browser_dsh_window():
+                self.log("WebUI 网页窗口已在运行, 已聚焦到该窗口")
+                return
             self.log("WebUI 网页窗口已在运行, 已切换到该页面: %s" % url)
             webbrowser.open(url)
             return
@@ -9103,33 +9216,62 @@ def run_gui():
         else:
             root.withdraw()   # 完全隐藏, 任务栏图标消失; 托盘图标仍保留作为唯一入口
 
+    def show_launcher_window():
+        """把启动器主窗口显示并推到最上层可见。
+
+        托盘菜单「显示启动器」和托盘左键在服务未运行时的默认行为都走这里。
+        先恢复/显示窗口并 lift/focus，再用短暂 topmost + Win32 置前兜底，
+        避免窗口被其他程序遮挡或停在任务栏后面。
+        """
+        root.deiconify()
+        root.lift()
+        root.focus_force()
+        try:
+            root.attributes("-topmost", True)
+            root.update_idletasks()
+            root.after(200, lambda: root.attributes("-topmost", False))
+        except Exception:
+            pass
+        try:
+            _activate_existing_launcher(root.title())
+        except Exception:
+            pass
+        if _ACTIVE_MODAL_DIALOGS:
+            _reshow_active_modal_dialogs()
+
     def restore_from_tray():
-        """托盘左键(2026-09-10): 优先呼出运行中的桌面/网页窗口; 否则恢复启动器主窗口"""
+        """托盘左键(2026-09-10, 2026-12-31 优化):
+        先判断 dsh 服务是否在运行:
+          - 服务运行中: 先检测是否已经打开着桌面窗口或浏览器 DSH 页面, 找到就直接
+            置前复用, 不再必定新建页签/重复拉起桌面壳;
+          - 服务未运行: 不再打开不可用的网页，直接显示启动器主窗口并推到最上层可见。
+        有模态对话框等待操作时优先恢复启动器与对话框。
+        """
         # (2026-09-25) 有模态对话框正等用户操作时, 必须先把它抬回最前再返回:
         # 此时去开桌面/网页窗口会跟对话框的 grab 抢焦点, 用户会以为界面卡死;
         # 而且最小化期间对话框已被 Windows 隐藏, 需要一并显式恢复。
         if _ACTIVE_MODAL_DIALOGS:
-            root.deiconify()
-            root.lift()
-            _reshow_active_modal_dialogs()
+            show_launcher_window()
             return
-        try:
-            if app._desktop_shell_alive():
-                if app._focus_desktop_window():
-                    return   # 已聚焦桌面窗口
-                app.open_ui(force=True, method="desktop")   # 进程在但窗口丢失 → 重新打开
-                return
-            if app.ui_is_open():
-                url = app._web_auth_url("http://127.0.0.1:%d"
-                                        % int(app.config.get("dsh_port", 3080)))
-                webbrowser.open(url)   # 同地址自动复用/聚焦已开标签
-                return
-        except Exception:
-            pass
-        # 无界面窗口在运行 → 恢复启动器主窗口
-        root.deiconify()
-        root.lift()
-        root.focus_force()
+        if app.is_server_running():
+            try:
+                focused_kind = app._focus_existing_ui_window()
+                if focused_kind is not None:
+                    return   # 已聚焦桌面窗口或已打开的浏览器 DSH 页面
+                if app._desktop_shell_alive():
+                    # 桌面壳进程在但等待后仍找不到窗口: 不重复拉起第二个桌面壳,
+                    # 回到启动器让用户查看状态。
+                    show_launcher_window()
+                    return
+                if app.ui_is_open():
+                    url = app._web_auth_url("http://127.0.0.1:%d"
+                                            % int(app.config.get("dsh_port", 3080)))
+                    webbrowser.open(url)   # 兜底: 心跳在线但未识别到窗口时按原方式打开
+                    return
+            except Exception:
+                pass
+        # 服务未运行，或运行中但没有可呼出的界面窗口 → 恢复启动器主窗口并置顶
+        show_launcher_window()
 
     class _NoTray:
         """系统托盘初始化失败时的安全替身: 所有操作均为空操作, 不干扰窗口行为"""
@@ -10814,7 +10956,7 @@ def run_gui():
                       lambda: app.open_ui(force=True, method="browser"), "normal"))
         items.append(("", None, None))  # 分隔线
         items.append((i18n.t('tray.menu.plugin_manager'), on_plugin_manager, "normal"))
-        items.append((i18n.t('tray.menu.restore_launcher'), restore_from_tray, "normal"))
+        items.append((i18n.t('tray.menu.restore_launcher'), show_launcher_window, "normal"))
         items.append((i18n.t('tray.menu.exit'),
                       lambda: on_close(confirm=False), "normal"))
         return items

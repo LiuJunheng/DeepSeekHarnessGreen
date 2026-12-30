@@ -175,6 +175,8 @@ updated: "2026-12-20"
 - **单实例**：`CreateMutexW` 命名互斥量，句柄由实例**整个生命周期持有**（否则 GC 释放后互斥量消失）；`GetLastError()==183` 即已有实例 → `FindWindowW` + `ShowWindow(SW_RESTORE)` + `SetForegroundWindow` + `BringWindowToTop`。窗口标题常量化（查找创建共用同一 WINDOW_TITLE）。CLI 命令模式不建互斥量。
 - **自定义图标（窗口+托盘+exe 统一）**：`get_icon_path()`（frozen 从 `_MEIPASS` 取，否则根目录，找不到 None）。窗口 `iconbitmap`；托盘 `LoadImageW` 从 .ico 加载 HICON；exe 加 `--icon` + `--add-data`。**避坑**：`--add-data` 源路径按 **spec 目录**解析，必须写绝对路径 `%~dp0...`；`--icon` 按当前目录解析可直接相对。ICO 保存用 `image.save(format="ICO", sizes=[...])`，**别用 append_images 手动塞帧**（得到几百字节空壳）。
 - **"待保存"设置 vs 已落盘 config 脱节**：tkinter 下拉/条目是内存"待保存"值。启动类动作（如点启动服务）前，先把界面当前值同步进 config 并 `save_config()` 落盘（转换规则与「保存设置」一致、静默）。收敛到单一 `sync_gui(silent=False)` 函数，保存/on_start/on_install 三处共用，防三处逻辑漂移。
+- **托盘左键 /「显示启动器」先判服务状态**：`restore_from_tray` 必须先 `app.is_server_running()`，只有服务运行中才聚焦桌面壳或复用已开网页；服务未运行（或运行中但无界面窗口）时不能凭 `ui_is_open()` 的 180 秒心跳（服务停止后可能残留）去 `webbrowser.open`，应调用统一的 `show_launcher_window()`（`deiconify + lift + focus_force`，短暂 `-topmost` 并配合 Win32 `ShowWindow(SW_RESTORE)+SetForegroundWindow+BringWindowToTop` 兜底，有模态框一并恢复）。右键菜单「显示启动器」直接绑定 `show_launcher_window`，确保总能抬到最上层。
+- **托盘左键复用已打开窗口（不新建页签/不重复拉起桌面壳）**：`webbrowser.open` 对同地址通常仍新建标签页；用 Win32 `EnumWindows + GetWindowTextW + GetWindowThreadProcessId` 枚举顶层窗口，按标题找桌面窗口（`DESKTOP_WINDOW_TITLE`）或浏览器 DSH 窗口（标题含 `DeepSeek Harness`，排除启动器自身进程与桌面窗口），找到后 `ShowWindow(SW_RESTORE)+SetForegroundWindow+BringWindowToTop` 置前。桌面壳"PID 已写盘但窗口未创建"的启动竞态要轮询等待窗口（4 秒），等待后仍无窗口不要直接再拉一个桌面壳。自动打开 `open_ui(force=False)` 也先聚焦已开窗口再兜底 `webbrowser.open`。
 - **语言提示**：`.bat` 保持 ASCII 全英文；desktop-shell 相关提示语用英文（中文乱码）。
 - **插件管理窗口宽度教训**：窗口宽度直接决定左右面板够不够。把 `top.geometry("900x600")` 加宽到 **1160x680**（与主启动器 1160x780 同宽）、`minsize` 提到 1000x580——**窄窗口里调 Panedwindow 权重很难把右侧撑宽**（根源是窗口太窄），宽窗口下左右权重回到 1:2 即可让右侧充足。`ttk.Treeview` 改 columns 后插入的 values 列数必须在定义时同步对齐；**去掉列后必须全局检查所有 `values[i]` 下标读取**（分类列删除后 `values` 变 `(source,version,description)`，`resolve_selected_spec` 里原本取来源列的 `[1]` 会读到版本号 → 改 `[0]`，否则 github 搜索结果被误判按 npm 包名安装）。
 - 涉及图标/托盘/单实例的通用经验可另参考 `python-tkinter-desktop-dev` Skill。
@@ -253,6 +255,7 @@ export { apply };
 ### 5.5 客户端加载器与官方扩展点
 
 - 加载器契约 `window.__ModuleLoader__.load({ id, factory })`；`apply(ctx)` 里 `ctx.slots.inject("settings.section", ...)` 注册设置区块。
+- **客户端脚本顶层声明会跨插件互相覆盖**：dsh 把各插件 `lib/client.js` 直接拼接到同一脚本作用域，顶层 `var LABELS` / `function textOf` 等会互相覆盖（实测启用 `dsh-virtual-desktop` 覆盖了 `dsh-lan-visibility` 的 `LABELS`，界面显示原始 key `menuUnshare` / `chipLan`）。文案表与辅助函数必须写进 `factory` 内部，文件顶层只保留 `window.__ModuleLoader__.load(...)`。
 - **消息行两个官方插槽**（只做官方没有的，别重复官方已有能力）：
   - `conversation.chat.assistant-actions`：每条已完成助手的 IconActions 操作行，`owner={messageId}`，list 按 `order` 升序（官方 👍👎 用 10，第三方从 20 起）。
   - `conversation.chat.turnTail`：操作行**上方**内容区，chain——`select` 必填返回匹配值（全拒渲染空），`priority` 控选举；组件拿 `matched`+`useSession`。

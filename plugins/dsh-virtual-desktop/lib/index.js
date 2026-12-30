@@ -818,6 +818,28 @@ function installPreviewRoutes(scopeContext, wrapperPath, realHelperPath, desktop
 }
 
 /**
+ * 等待旧的 Computer Use 提供方释放注册槽位。
+ * dsh 0.4.x 在线启用本插件时, HMR 会在同一批更新里禁用官方 cua-windows 行并插入本插件;
+ * Group.update 并行处理两行, 官方提供方的异步释放可能晚于本插件 apply 执行,
+ * 此时直接 installCua 会报 `computer use provider "dsh-cua" is already registered`。
+ * 这里轮询 providerName 直到槽位空闲 (通常只需几十毫秒), 超时后继续由 installCua 给出原始冲突错误。
+ * @param ctx - Cordis 插件上下文。
+ * @param timeoutMs - 最长等待毫秒数。
+ */
+async function waitForComputerUseProviderReleased(ctx, timeoutMs) {
+  const registry = ctx.computerUse
+  if (registry === undefined || registry === null) return
+  const providerName = registry.providerName
+  if (providerName === undefined || providerName === null || providerName === '') return
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    const currentProviderName = registry.providerName
+    if (currentProviderName === undefined || currentProviderName === null || currentProviderName === '') return
+  }
+}
+
+/**
  * 安装虚拟桌面 CUA 提供方、virtual_desktop_launch 工具与 system prompt 说明。
  * @param ctx - Cordis 插件上下文。
  * @param config - 已校验配置。
@@ -923,7 +945,10 @@ export async function apply(ctx, config) {
     return next()
   })
 
-  // 3) 安装共享 CUA 执行管线，把原生通道指向包装器 + 隐藏桌面 helper
+  // 3) 等待旧提供方释放注册槽位(在线启用时官方 cua-windows 正在异步卸载)
+  await waitForComputerUseProviderReleased(ctx, 15000)
+
+  // 4) 安装共享 CUA 执行管线，把原生通道指向包装器 + 隐藏桌面 helper
   installCua(ctx, config, {
     helperPath: realHelperPath,
     createChannel: (_owner, nativeConfig) => runtime.connect({

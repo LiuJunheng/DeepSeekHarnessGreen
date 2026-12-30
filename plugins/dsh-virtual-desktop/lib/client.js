@@ -17,93 +17,97 @@
 //   POST /__dsh/virtual-desktop/pick-executable -> 弹出系统文件选择框选择可执行文件
 // 注意: 不修改任何官方文件; DOM 原生构建, 颜色取官方 CSS 变量自动适配主题。
 
-// 当前页面是否本机打开(回环地址): 预览小窗只对回环页面启用(局域网设备页面不发起请求, 避免 403)。
-function isLoopbackPage() {
-	try {
-		var pageHostname = window.location.hostname;
-		return pageHostname === '127.0.0.1' || pageHostname === 'localhost'
-			|| pageHostname === '::1' || pageHostname === '[::1]';
-	} catch (_error) {
-		return true;
-	}
-}
-
-// 现场解析当前语言(读 <html lang>), 与其它原生 DOM 插件一致; 切换语言时调用 refreshTexts() 更新文案。
-function readCurrentLanguage() {
-	var language = document.documentElement && document.documentElement.lang;
-	var normalizedLanguage = language ? String(language).toLowerCase() : '';
-	if (normalizedLanguage === 'zh-cn' || normalizedLanguage === 'zh' || normalizedLanguage.indexOf('zh-') === 0) return 'zh';
-	if (normalizedLanguage.indexOf('en') === 0) return 'en';
-	return 'zh';
-}
-
-// 中英双语文案表: 键 -> [中文, English]。
-var LABELS = {
-	title: ['虚拟桌面预览', 'Virtual desktop preview'],
-	close: ['关闭预览', 'Close preview'],
-	waiting: ['等待虚拟桌面画面…', 'Waiting for the virtual desktop…'],
-	capturing: ['正在抓取虚拟桌面画面…', 'Capturing the virtual desktop…'],
-	liveHint: ['实时预览', 'Live preview'],
-	emptyDesktop: ['虚拟桌面暂无窗口', 'No windows on the virtual desktop'],
-	emptyDesktopHint: ['虚拟桌面暂无窗口：可点右上角「启动」手动打开应用，或等待 AI 启动', 'No windows yet: click "Launch" above to open an app, or wait for the AI'],
-	blankClientWarning: [
-		'提示：窗口「{title}」客户区全黑，可能使用 OpenGL 等硬件渲染，隐藏桌面预览抓不到画面；可尝试在应用设置中改用 Direct3D 11 渲染或关闭硬件加速',
-		'Note: window "{title}" has an all-black client area (OpenGL/hardware rendering cannot be previewed here); try switching the app to Direct3D 11 rendering or disabling hardware acceleration',
-	],
-	blankClientWarningUntitled: [
-		'提示：部分窗口客户区全黑，可能使用 OpenGL 等硬件渲染，隐藏桌面预览抓不到画面；可尝试在应用设置中改用 Direct3D 11 渲染或关闭硬件加速',
-		'Note: some windows have an all-black client area (OpenGL/hardware rendering cannot be previewed here); try switching the app to Direct3D 11 rendering or disabling hardware acceleration',
-	],
-	minimizedBarLabel: ['已最小化:', 'Minimized:'],
-	minimizedRestore: ['恢复', 'Restore'],
-	minimizedRestoreTitle: ['恢复最小化窗口「{title}」', 'Restore minimized window "{title}"'],
-	minimizedNeedsTakeover: ['请先在预览小窗点击「接管」后再恢复窗口', 'Click "Take over" above before restoring a window'],
-	minimizedOnlyHint: ['窗口已最小化：点击上方「恢复」找回窗口', 'Window is minimized: click "Restore" above to bring it back'],
-	launchCompatibilityNote: ['（已附加 Direct3D 11 兼容配置）', ' (Direct3D 11 compatibility applied)'],
-	windowCount: ['个窗口', 'windows'],
-	errorPrefix: ['预览失败: ', 'Preview failed: '],
-	unknownError: ['未知错误', 'Unknown error'],
-	manualButton: ['虚拟桌面', 'Virtual desktop'],
-	manualButtonTitle: ['打开虚拟桌面预览（按住可拖动位置）', 'Open the virtual desktop preview (press and drag to move)'],
-	takeoverEnable: ['接管', 'Take over'],
-	takeoverDisable: ['退出接管', 'Stop takeover'],
-	takeoverOnTitle: ['人工接管中：AI 已暂停，点击可退出接管', 'Takeover active: AI is paused; click to stop'],
-	takeoverOffTitle: ['开启人工接管：暂停 AI，直接在预览中点击/输入', 'Start takeover: pause AI and click/type directly in the preview'],
-	takeoverActiveHint: ['人工接管中：AI 已暂停，点击画面并直接输入', 'Takeover active: AI paused; click the preview and type directly'],
-	takeoverFailed: ['接管操作失败: ', 'Takeover failed: '],
-	inputFailed: ['输入失败: ', 'Input failed: '],
-	launchButton: ['启动', 'Launch'],
-	launchButtonTitle: ['在虚拟桌面中手动启动应用（AI 未启动任何应用时也可用）', 'Manually launch an app on the virtual desktop'],
-	launchPresetChrome: ['Chrome', 'Chrome'],
-	launchPresetEdge: ['Edge', 'Edge'],
-	launchPresetNotepad: ['记事本', 'Notepad'],
-	launchPathPlaceholder: ['应用路径，如 C:\\Windows\\System32\\notepad.exe', 'App path, e.g. C:\\Windows\\System32\\notepad.exe'],
-	launchArgumentsPlaceholder: ['可选参数，如 --new-window（多个用空格分隔）', 'Optional arguments, e.g. --new-window (space separated)'],
-	launchConfirm: ['启动', 'Launch'],
-	launchCancel: ['取消', 'Cancel'],
-	launchBrowse: ['浏览…', 'Browse…'],
-	launchBrowseTitle: ['从本机选择可执行文件，并记住上次填写的路径', 'Choose an executable file on this computer; the last path is remembered'],
-	launchPicking: ['选择中…', 'Selecting…'],
-	launchBusy: ['正在启动…', 'Launching…'],
-	launchFailed: ['启动失败: ', 'Launch failed: '],
-	launchStarted: ['已启动: ', 'Launched: '],
-	launchPathRequired: ['请填写应用可执行文件路径，或点击上方快捷按钮', 'Enter an executable path or click a shortcut above'],
-};
-
-function textOf(key) {
-	var pair = LABELS[key];
-	if (pair === undefined) {
-		return key;
-	}
-	return readCurrentLanguage() === 'en' ? pair[1] : pair[0];
-}
-
 window.__ModuleLoader__.load({
 	id: "dsh-virtual-desktop",
 	factory: () => {
 		var module = { exports: {} };
 		var exports = module.exports;
 		Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+
+		// 以下辅助函数与文案表必须放在 factory 作用域内:
+		// dsh 会把多个插件的客户端脚本拼接进同一个脚本作用域, 顶层 var/function 会互相覆盖
+		// (曾覆盖 dsh-lan-visibility 的 LABELS/textOf, 导致其界面文案退化成原始 key)。
+
+		// 当前页面是否本机打开(回环地址): 预览小窗只对回环页面启用(局域网设备页面不发起请求, 避免 403)。
+		function isLoopbackPage() {
+			try {
+				var pageHostname = window.location.hostname;
+				return pageHostname === '127.0.0.1' || pageHostname === 'localhost'
+					|| pageHostname === '::1' || pageHostname === '[::1]';
+			} catch (_error) {
+				return true;
+			}
+		}
+
+		// 现场解析当前语言(读 <html lang>), 与其它原生 DOM 插件一致; 切换语言时调用 refreshTexts() 更新文案。
+		function readCurrentLanguage() {
+			var language = document.documentElement && document.documentElement.lang;
+			var normalizedLanguage = language ? String(language).toLowerCase() : '';
+			if (normalizedLanguage === 'zh-cn' || normalizedLanguage === 'zh' || normalizedLanguage.indexOf('zh-') === 0) return 'zh';
+			if (normalizedLanguage.indexOf('en') === 0) return 'en';
+			return 'zh';
+		}
+
+		// 中英双语文案表: 键 -> [中文, English]。
+		var LABELS = {
+			title: ['虚拟桌面预览', 'Virtual desktop preview'],
+			close: ['关闭预览', 'Close preview'],
+			waiting: ['等待虚拟桌面画面…', 'Waiting for the virtual desktop…'],
+			capturing: ['正在抓取虚拟桌面画面…', 'Capturing the virtual desktop…'],
+			liveHint: ['实时预览', 'Live preview'],
+			emptyDesktop: ['虚拟桌面暂无窗口', 'No windows on the virtual desktop'],
+			emptyDesktopHint: ['虚拟桌面暂无窗口：可点右上角「启动」手动打开应用，或等待 AI 启动', 'No windows yet: click "Launch" above to open an app, or wait for the AI'],
+			blankClientWarning: [
+				'提示：窗口「{title}」客户区全黑，可能使用 OpenGL 等硬件渲染，隐藏桌面预览抓不到画面；可尝试在应用设置中改用 Direct3D 11 渲染或关闭硬件加速',
+				'Note: window "{title}" has an all-black client area (OpenGL/hardware rendering cannot be previewed here); try switching the app to Direct3D 11 rendering or disabling hardware acceleration',
+			],
+			blankClientWarningUntitled: [
+				'提示：部分窗口客户区全黑，可能使用 OpenGL 等硬件渲染，隐藏桌面预览抓不到画面；可尝试在应用设置中改用 Direct3D 11 渲染或关闭硬件加速',
+				'Note: some windows have an all-black client area (OpenGL/hardware rendering cannot be previewed here); try switching the app to Direct3D 11 rendering or disabling hardware acceleration',
+			],
+			minimizedBarLabel: ['已最小化:', 'Minimized:'],
+			minimizedRestore: ['恢复', 'Restore'],
+			minimizedRestoreTitle: ['恢复最小化窗口「{title}」', 'Restore minimized window "{title}"'],
+			minimizedNeedsTakeover: ['请先在预览小窗点击「接管」后再恢复窗口', 'Click "Take over" above before restoring a window'],
+			minimizedOnlyHint: ['窗口已最小化：点击上方「恢复」找回窗口', 'Window is minimized: click "Restore" above to bring it back'],
+			launchCompatibilityNote: ['（已附加 Direct3D 11 兼容配置）', ' (Direct3D 11 compatibility applied)'],
+			windowCount: ['个窗口', 'windows'],
+			errorPrefix: ['预览失败: ', 'Preview failed: '],
+			unknownError: ['未知错误', 'Unknown error'],
+			manualButton: ['虚拟桌面', 'Virtual desktop'],
+			manualButtonTitle: ['打开虚拟桌面预览（按住可拖动位置）', 'Open the virtual desktop preview (press and drag to move)'],
+			takeoverEnable: ['接管', 'Take over'],
+			takeoverDisable: ['退出接管', 'Stop takeover'],
+			takeoverOnTitle: ['人工接管中：AI 已暂停，点击可退出接管', 'Takeover active: AI is paused; click to stop'],
+			takeoverOffTitle: ['开启人工接管：暂停 AI，直接在预览中点击/输入', 'Start takeover: pause AI and click/type directly in the preview'],
+			takeoverActiveHint: ['人工接管中：AI 已暂停，点击画面并直接输入', 'Takeover active: AI paused; click the preview and type directly'],
+			takeoverFailed: ['接管操作失败: ', 'Takeover failed: '],
+			inputFailed: ['输入失败: ', 'Input failed: '],
+			launchButton: ['启动', 'Launch'],
+			launchButtonTitle: ['在虚拟桌面中手动启动应用（AI 未启动任何应用时也可用）', 'Manually launch an app on the virtual desktop'],
+			launchPresetChrome: ['Chrome', 'Chrome'],
+			launchPresetEdge: ['Edge', 'Edge'],
+			launchPresetNotepad: ['记事本', 'Notepad'],
+			launchPathPlaceholder: ['应用路径，如 C:\\Windows\\System32\\notepad.exe', 'App path, e.g. C:\\Windows\\System32\\notepad.exe'],
+			launchArgumentsPlaceholder: ['可选参数，如 --new-window（多个用空格分隔）', 'Optional arguments, e.g. --new-window (space separated)'],
+			launchConfirm: ['启动', 'Launch'],
+			launchCancel: ['取消', 'Cancel'],
+			launchBrowse: ['浏览…', 'Browse…'],
+			launchBrowseTitle: ['从本机选择可执行文件，并记住上次填写的路径', 'Choose an executable file on this computer; the last path is remembered'],
+			launchPicking: ['选择中…', 'Selecting…'],
+			launchBusy: ['正在启动…', 'Launching…'],
+			launchFailed: ['启动失败: ', 'Launch failed: '],
+			launchStarted: ['已启动: ', 'Launched: '],
+			launchPathRequired: ['请填写应用可执行文件路径，或点击上方快捷按钮', 'Enter an executable path or click a shortcut above'],
+		};
+
+		function textOf(key) {
+			var pair = LABELS[key];
+			if (pair === undefined) {
+				return key;
+			}
+			return readCurrentLanguage() === 'en' ? pair[1] : pair[0];
+		}
 
 		var API_STATUS = "/__dsh/virtual-desktop/status";
 		var API_SNAPSHOT = "/__dsh/virtual-desktop/snapshot";

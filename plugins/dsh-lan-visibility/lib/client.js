@@ -7,72 +7,6 @@
 // 这是加载器契约格式 (window.__ModuleLoader__.load), 与官方客户端插件一致。
 // 注意: 不修改任何官方文件/包; 样式用内联对象, 颜色取官方 CSS 变量自动适配主题。
 
-// 当前页面是否本机打开(回环地址): 管理入口只对本机页面注册,
-// 局域网设备打开页面时不显示「局域网可见性」设置页与右键菜单项(避免 403 空转)。
-function isLoopbackPage() {
-	try {
-		var pageHostname = window.location.hostname;
-		return pageHostname === '127.0.0.1' || pageHostname === 'localhost'
-			|| pageHostname === '::1' || pageHostname === '[::1]';
-	} catch (_error) {
-		return true;
-	}
-}
-
-// 现场解析当前语言(读 <html lang>), 与其它插件一致, 切换语言后重新渲染即可。
-function readCurrentLanguage() {
-    var language = document.documentElement && document.documentElement.lang;
-    if (language === 'zh-CN' || language === 'zh') return 'zh';
-    if (language && language.indexOf('en') === 0) return 'en';
-    return 'zh';
-}
-
-// 中英双语文案表: 键 -> [中文, English]。
-var LABELS = {
-    sectionTitle: ['局域网可见性', 'LAN visibility'],
-    intro: [
-        '默认仅本机可见。勾选「局域网可见」后, 同一局域网的设备才能看到并操作该工作区/会话; 本机(127.0.0.1)始终可见。',
-        'Local-only by default. Tick "Share with LAN" so other devices on the same LAN can see and use that workspace or conversation; localhost (127.0.0.1) always sees everything.',
-    ],
-    defaultNote: ['默认: 仅本机可见', 'Default: local-only'],
-    workspaceGroup: ['工作区', 'Workspaces'],
-    sessionGroup: ['对话', 'Conversations'],
-    noWorkspaces: ['暂无工作区', 'No workspaces'],
-    noSessions: ['暂无对话', 'No conversations'],
-    shareWithLan: ['局域网可见', 'Share with LAN'],
-    menuShare: ['共享给局域网', 'Share with LAN'],
-    menuUnshare: ['取消共享给局域网', 'Stop sharing with LAN'],
-    chipLan: ['局域网', 'LAN'],
-    chipLocal: ['本机', 'Local'],
-    chipLanTitle: ['该会话对局域网用户可见', 'This conversation is shared with the LAN'],
-    chipLocalTitle: ['该会话仅本机可见', 'This conversation is local-only'],
-    sessionCount: ['个对话', 'conversations'],
-    loading: ['加载中 ...', 'Loading ...'],
-    loadFailed: ['加载失败: ', 'Failed to load: '],
-    refresh: ['刷新', 'Refresh'],
-    saveFailed: ['保存失败: ', 'Failed to save: '],
-    untitled: ['未命名', 'Untitled'],
-    sessionPrefix: ['会话 ', 'Session '],
-    networkTitle: ['局域网地址', 'LAN address'],
-    networkHint: [
-        '复制下面任一条链接发给局域网设备(手机 / 另一台电脑), 对方在浏览器打开即可; 链接已自带访问凭据(约 30 天有效)。',
-        'Copy one of the links below and send it to a LAN device (phone / another computer); it opens directly in a browser. The link already carries the access credential (valid ~30 days).',
-    ],
-    networkLanOff: [
-        '当前服务只绑定本机(127.0.0.1), 局域网设备无法访问。请在启动器里打开「局域网模式」(dsh_host=0.0.0.0)并重启服务。',
-        'The service is bound to localhost only, so LAN devices cannot reach it. Enable LAN mode (dsh_host=0.0.0.0) in the launcher and restart the service.',
-    ],
-    networkNone: ['未检测到局域网地址(请确认已连接网络/已开启局域网模式)。', 'No LAN address detected (check the network and LAN mode).'],
-    networkCopy: ['复制链接', 'Copy link'],
-    networkCopied: ['已复制', 'Copied'],
-};
-
-function textOf(key) {
-    var pair = LABELS[key];
-    if (pair === undefined) return key;
-    return readCurrentLanguage() === 'en' ? pair[1] : pair[0];
-}
-
 window.__ModuleLoader__.load({
 	id: "dsh-lan-visibility",
 	factory: (require) => {
@@ -80,6 +14,76 @@ window.__ModuleLoader__.load({
 		var exports = module.exports;
 		Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 		let react = require("react");
+
+		// 以下辅助函数与文案表必须放在 factory 作用域内:
+		// dsh 会把多个插件的客户端脚本拼接进同一个脚本作用域, 顶层 var/function 会互相覆盖
+		// (例如 dsh-virtual-desktop 也定义了顶层 LABELS/textOf, 曾把本插件的文案覆盖成原始 key)。
+
+		// 当前页面是否本机打开(回环地址): 管理入口只对本机页面注册,
+		// 局域网设备打开页面时不显示「局域网可见性」设置页与右键菜单项(避免 403 空转)。
+		function isLoopbackPage() {
+			try {
+				var pageHostname = window.location.hostname;
+				return pageHostname === '127.0.0.1' || pageHostname === 'localhost'
+					|| pageHostname === '::1' || pageHostname === '[::1]';
+			} catch (_error) {
+				return true;
+			}
+		}
+
+		// 现场解析当前语言(读 <html lang>), 与其它插件一致, 切换语言后重新渲染即可。
+		function readCurrentLanguage() {
+			var language = document.documentElement && document.documentElement.lang;
+			if (language === 'zh-CN' || language === 'zh') return 'zh';
+			if (language && language.indexOf('en') === 0) return 'en';
+			return 'zh';
+		}
+
+		// 中英双语文案表: 键 -> [中文, English]。
+		var LABELS = {
+			sectionTitle: ['局域网可见性', 'LAN visibility'],
+			intro: [
+				'默认仅本机可见。勾选「局域网可见」后, 同一局域网的设备才能看到并操作该工作区/会话; 本机(127.0.0.1)始终可见。',
+				'Local-only by default. Tick "Share with LAN" so other devices on the same LAN can see and use that workspace or conversation; localhost (127.0.0.1) always sees everything.',
+			],
+			defaultNote: ['默认: 仅本机可见', 'Default: local-only'],
+			workspaceGroup: ['工作区', 'Workspaces'],
+			sessionGroup: ['对话', 'Conversations'],
+			noWorkspaces: ['暂无工作区', 'No workspaces'],
+			noSessions: ['暂无对话', 'No conversations'],
+			shareWithLan: ['局域网可见', 'Share with LAN'],
+			menuShare: ['共享给局域网', 'Share with LAN'],
+			menuUnshare: ['取消共享给局域网', 'Stop sharing with LAN'],
+			chipLan: ['局域网', 'LAN'],
+			chipLocal: ['本机', 'Local'],
+			chipLanTitle: ['该会话对局域网用户可见', 'This conversation is shared with the LAN'],
+			chipLocalTitle: ['该会话仅本机可见', 'This conversation is local-only'],
+			sessionCount: ['个对话', 'conversations'],
+			loading: ['加载中 ...', 'Loading ...'],
+			loadFailed: ['加载失败: ', 'Failed to load: '],
+			refresh: ['刷新', 'Refresh'],
+			saveFailed: ['保存失败: ', 'Failed to save: '],
+			untitled: ['未命名', 'Untitled'],
+			sessionPrefix: ['会话 ', 'Session '],
+			networkTitle: ['局域网地址', 'LAN address'],
+			networkHint: [
+				'复制下面任一条链接发给局域网设备(手机 / 另一台电脑), 对方在浏览器打开即可; 链接已自带访问凭据(约 30 天有效)。',
+				'Copy one of the links below and send it to a LAN device (phone / another computer); it opens directly in a browser. The link already carries the access credential (valid ~30 days).',
+			],
+			networkLanOff: [
+				'当前服务只绑定本机(127.0.0.1), 局域网设备无法访问。请在启动器里打开「局域网模式」(dsh_host=0.0.0.0)并重启服务。',
+				'The service is bound to localhost only, so LAN devices cannot reach it. Enable LAN mode (dsh_host=0.0.0.0) in the launcher and restart the service.',
+			],
+			networkNone: ['未检测到局域网地址(请确认已连接网络/已开启局域网模式)。', 'No LAN address detected (check the network and LAN mode).'],
+			networkCopy: ['复制链接', 'Copy link'],
+			networkCopied: ['已复制', 'Copied'],
+		};
+
+		function textOf(key) {
+			var pair = LABELS[key];
+			if (pair === undefined) return key;
+			return readCurrentLanguage() === 'en' ? pair[1] : pair[0];
+		}
 
 		const ROUTE_LIST = "/__dsh/lan-visibility/list";
 		const ROUTE_SET = "/__dsh/lan-visibility/set";
