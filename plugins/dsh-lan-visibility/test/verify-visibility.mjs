@@ -44,9 +44,16 @@ function makeOwnerPeer() {
 function makeMockConnection() {
 	const ownerPeer = makeOwnerPeer();
 	const createdPeers = [];
+	const authentication = {
+		authenticate(request) {
+			return { peer: ownerPeer };
+		},
+	};
 	return {
 		browserPeer: ownerPeer,
-		// 网络信息路由会读取 launch token(认证开启时局域网设备需要它换 Cookie)
+		// dsh 0.4.x 认证入口: WebServer 授权经 connection.authentication.authenticate 取 Peer
+		authentication,
+		// 网络信息路由的旧版回退字段 (0.4.x 实际走 webserver/entry-url 事件)
 		browserAuth: { launchToken: "test-launch-token" },
 		createPeer(options) {
 			const peer = {
@@ -59,7 +66,7 @@ function makeMockConnection() {
 			return peer;
 		},
 		admit(request) {
-			return { peer: ownerPeer };
+			return this.authentication.authenticate(request);
 		},
 		admitConnection(request) {
 			// 与官方实现一致: 升级准入内部先走 admit() (可能已被插件包装)。
@@ -88,6 +95,12 @@ function makeScope(services) {
 		effect(callback, label) {
 			const disposer = callback();
 			return () => { if (typeof disposer === "function") disposer(); };
+		},
+		emit(thisArg, eventName, baseUrl, entries) {
+			// 模拟官方 dsh-host-authentication-token 的 webserver/entry-url 监听器
+			if (eventName === "webserver/entry-url" && Array.isArray(entries)) {
+				entries.push({ label: "dsh web", url: baseUrl + "?token=event-token" });
+			}
 		},
 	};
 	for (const serviceName of Object.keys(services)) {
@@ -230,6 +243,12 @@ check("admit: 回环来源 = owner", ownerAdmission.peer.principal.kind === "own
 const lanAdmission = mockServices.connection.admit(makeRequest({ remoteAddress: "192.168.1.50" }));
 check("admit: 局域网来源 = lan", lanAdmission.peer.principal.kind === "lan");
 
+const lanAuthenticate = mockServices.connection.authentication.authenticate(makeRequest({ remoteAddress: "192.168.1.50" }));
+check("authenticate: 局域网来源 = lan", lanAuthenticate.peer.principal.kind === "lan");
+
+const ownerAuthenticate = mockServices.connection.authentication.authenticate(makeRequest({ remoteAddress: "127.0.0.1" }));
+check("authenticate: 回环来源保持 owner", ownerAuthenticate.peer.principal.kind === "owner");
+
 const lanConnection = mockServices.connection.admitConnection(makeRequest({ remoteAddress: "192.168.1.50" }));
 check("admitConnection: 局域网来源 = 独立 lan peer", lanConnection.peer.principal.kind === "lan");
 check("admitConnection: release 可释放", typeof lanConnection.release === "function");
@@ -358,7 +377,7 @@ check("network: 含访问 token", networkPayload.tokenIncluded === true);
 check("network: urls 为数组", Array.isArray(networkPayload.urls));
 check("network: 每个 url 带 token 且端口正确", networkPayload.urls.every((entry) =>
 	entry.url.startsWith("http://" + entry.address + ":3080/")
-	&& entry.url.includes("?token=test-launch-token")));
+	&& entry.url.includes("?token=event-token")));
 check("network: 非回环来源 403", (await callRoute("/__dsh/lan-visibility/network", makeRequest({
 	remoteAddress: "192.168.1.50",
 	headers: { "x-dsh-lan-visibility": "1" },

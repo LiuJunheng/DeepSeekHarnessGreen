@@ -768,6 +768,32 @@ function liveSessions(ctx) {
 	}
 }
 
+/**
+ * 读取运行中会话的实时标题 (dsh 0.4.x+)。
+ * 旧实现调用的 ctx.sessions.list.getSnapshot() 已不存在, 改为
+ * sessions.get(sessionId) + sessionProjections.getProjections(session, ["title"])。
+ */
+function liveSessionTitleOf(ctx, sessionId) {
+	try {
+		const sessionsService = ctx && (ctx.sessions || (typeof ctx.get === "function" ? ctx.get("sessions") : undefined));
+		const session = sessionsService && typeof sessionsService.get === "function" ? sessionsService.get(sessionId) : undefined;
+		if (session === undefined || session === null) return "";
+		const projections = ctx.sessionProjections || (typeof ctx.get === "function" ? ctx.get("sessionProjections") : undefined);
+		if (projections !== undefined && projections !== null) {
+			const readProjections = typeof projections.getProjections === "function" ? projections.getProjections
+				: (typeof projections.snapshot === "function" ? projections.snapshot : undefined);
+			if (readProjections !== undefined) {
+				const snapshot = readProjections.call(projections, session, ["title"]);
+				const title = snapshot && snapshot.values ? snapshot.values.title : undefined;
+				if (typeof title === "string" && title.trim() !== "") return title.trim();
+			}
+		}
+		if (typeof session.displayTitle === "string" && session.displayTitle.trim() !== "") return session.displayTitle.trim();
+		if (typeof session.title === "string" && session.title.trim() !== "") return session.title.trim();
+	} catch { /* 读取失败按无实时标题处理 */ }
+	return "";
+}
+
 /** 空用量桶 */
 function emptyUsage() {
 	const u = {};
@@ -978,9 +1004,7 @@ function apply(ctx) {
 					meta.live = liveSessions(ctx).get(entry.id) !== void 0;
 					let liveDisplayTitle = null;
 					try {
-					    const liveSvc = ctx.sessions;
-					    const snap = liveSvc && liveSvc.list && typeof liveSvc.list.getSnapshot === "function" ? liveSvc.list.getSnapshot() : null;
-					    liveDisplayTitle = snap && snap.byId && snap.byId[entry.id] && snap.byId[entry.id].displayTitle || null;
+					    liveDisplayTitle = liveSessionTitleOf(ctx, entry.id) || null;
 					} catch {}
 					meta.title = liveDisplayTitle || await readSessionTitle(entry.id);
 					meta.displayTitle = liveDisplayTitle || meta.title || (meta.cwd && meta.cwd.split("/").pop()) || entry.id;

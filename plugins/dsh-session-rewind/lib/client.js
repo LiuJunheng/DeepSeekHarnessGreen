@@ -218,7 +218,7 @@ window.__ModuleLoader__.load({
 			]);
 		}
 
-		function RewindSection({ getSessions }) {
+		function RewindSection({ getSessions, getUiWorkspace }) {
 			const [sessions, setSessions] = react.useState(null);
 			const [busy, setBusy] = react.useState(false);
 			const [error, setError] = react.useState(null);
@@ -308,7 +308,14 @@ window.__ModuleLoader__.load({
 					const childId = await sessions.fork({ sessionId, atSeq: boundarySeq, increaseTitle: true });
 					setMessage(_dsht("plugin.session_rewind.success", "回退成功! 已派生新会话 {childId}, 正在为你打开…").replace("{childId}", childId));
 					try {
-						sessions.open(childId);
+						// dsh 0.4.x 起客户端打开会话走 uiWorkspace.openSession;
+						// 旧版 sessions.open 已移除, 仅作为旧环境回退保留。
+						const uiWorkspace = typeof getUiWorkspace === "function" ? getUiWorkspace() : undefined;
+						if (uiWorkspace !== undefined && uiWorkspace !== null && typeof uiWorkspace.openSession === "function") {
+							uiWorkspace.openSession(childId);
+						} else if (typeof sessions.open === "function") {
+							sessions.open(childId);
+						}
 					} catch (_) { /* 打开失败也不阻塞提示 */ }
 					backToList();
 					loadList();
@@ -415,6 +422,8 @@ window.__ModuleLoader__.load({
 		function apply(ctx) {
 			// 延迟取 sessions 服务 (设置页渲染时一定已就绪)
 			const getSessions = () => ctx.get("sessions");
+			// dsh 0.4.x 客户端导航服务: 打开新派生的会话
+			const getUiWorkspace = () => ctx.uiWorkspace || (typeof ctx.get === "function" ? ctx.get("uiWorkspace") : undefined);
 			// bridge 就绪后再注册 slot, 确保 tab label 能正确翻译
 			function _doRegisterRewind() {
 				ctx.slots.inject("settings.section", () => ctx.slots.register({
@@ -422,7 +431,7 @@ window.__ModuleLoader__.load({
 					id: "session-rewind",
 					order: 510,
 					label: () => _tabLabel("plugin.session_rewind.tab_label", "会话回退")
-				}, () => react.createElement(RewindSection, { getSessions })));
+				}, () => react.createElement(RewindSection, { getSessions, getUiWorkspace })));
 			}
 			if (window.__DSH_I18N__ && window.__DSH_I18N__._initialized) {
 				_doRegisterRewind();

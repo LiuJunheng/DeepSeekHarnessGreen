@@ -53,7 +53,7 @@ git clone https://github.com/LiuJunheng/DeepSeekHarnessGreen.git
 ## 实现说明
 
 - 宿主端直接按磁盘扫描 `DSH_HOME/sessions/**/session.jsonl.zstd`(zstd 多帧)。解码用自包含的 `adoptPhysicalRow` 跨版本容错处理: 忽略 `ignorable` 空事件, 对 v3 的表面替换折叠(`surfaceOp.op === "replace"`)丢弃被取代的旧事件 seq 区间, 以 seq 为键收纳(对 chunk-run 打包行布局无关)。
-- 回退动作走官方 `session.fork` + 客户端 `sessions.open`, 与服务端持久化层完全一致。
+- 回退动作走官方 `session.fork` + 客户端 `uiWorkspace.openSession`(dsh 0.4.x;旧版 `sessions.open` 存在时回退), 与服务端持久化层完全一致。
 
 ## 相关讨论
 

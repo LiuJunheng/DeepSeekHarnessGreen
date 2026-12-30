@@ -2,14 +2,17 @@
 // 需求: 局域网模式(dsh_host=0.0.0.0)下, 给每个工作区/对话设置可见性:
 //   默认「仅本机可见」; 可在设置页切换为「局域网可见」。
 // 机制:
-//   1) 运行时包装 connection.admit / connection.admitConnection:
-//      非回环来源(局域网设备)一律以 principal.kind='lan' 的 Peer 接入,
-//      回环来源(127.0.0.1 / ::1, 即本机打开)保持原 owner 浏览器 Peer 不变。
+//   1) 运行时包装 connection.authentication.authenticate (dsh 0.4.x WebServer 授权入口):
+//      非回环来源(局域网设备)一律以 principal.kind='lan' 的共享 Peer 接入,
+//      回环来源(127.0.0.1 / ::1, 即本机打开)保持原 owner 浏览器 Peer 不变;
+//      旧版 connection.admit / connection.admitConnection 仅在存在时兼容包装。
 //   2) 通过 remote-access 服务注册 'lan' 策略: 只放行「局域网可见」的会话/工作区资源。
 //      官方会话列表/搜索/事件流/工作区流本就用 remoteAccess.allows() 过滤, 自动生效;
 //      /api/file 等精确 Fetch 路由对非 owner 直接 403, 天然挡住。
 //   3) 侧车文件 $DSH_HOME/storages/lan_visibility.json 记录可见性状态;
 //      管理路由(仅本机回环可调用)供设置页卡片读写。
+//   4) 局域网访问链接的 token 通过触发 webserver/entry-url 事件获取
+//      (dsh-host-authentication-token 监听后返回 authenticatedUrl), 旧版回退 browserAuth.launchToken。
 // 不修改任何官方文件; 插件卸载时恢复原方法。
 //
 // 默认可见性: 仅本机可见(用户决策 2026-10-27)。已共享的会话/工作区,
@@ -406,37 +409,57 @@ function installLanPeerSplit(scopeContext) {
 		principal: { kind: "lan" },
 		interactions: "answer",
 	});
-	const originalAdmit = connection.admit;
-	const originalAdmitConnection = connection.admitConnection;
-
-	connection.admit = function admitWithLanSplit(request) {
-		const admission = originalAdmit.call(connection, request);
-		if (admission === undefined || admission === null || "rejection" in admission) {
+	// dsh 0.4.x 的 WebServer 授权走 webserver/authorize 监听器 -> connection.authentication.authenticate,
+	// 不再经过 connection.admit / admitConnection; 因此优先包装 authentication.authenticate。
+	const authentication = connection.authentication;
+	const originalAuthenticate = authentication !== undefined && authentication !== null
+		&& typeof authentication.authenticate === "function" ? authentication.authenticate : undefined;
+	if (originalAuthenticate !== undefined) {
+		authentication.authenticate = function authenticateWithLanSplit(request) {
+			const admission = originalAuthenticate.call(authentication, request);
+			if (admission === undefined || admission === null || "rejection" in admission) {
+				return admission;
+			}
+			if (!isLoopbackRequest(request)) {
+				return { ...admission, peer: sharedLanPeer };
+			}
 			return admission;
-		}
-		if (!isLoopbackRequest(request)) {
-			return { peer: sharedLanPeer };
-		}
-		return admission;
-	};
-
-	connection.admitConnection = function admitConnectionWithLanSplit(request) {
-		const admission = originalAdmitConnection.call(connection, request);
-		if (admission === undefined || admission === null || "rejection" in admission) {
+		};
+	}
+	// 旧版/其它适配器仍可能调用 connection.admit / admitConnection: 存在时才包装, 不存在不创建假方法。
+	const originalAdmit = typeof connection.admit === "function" ? connection.admit : undefined;
+	if (originalAdmit !== undefined) {
+		connection.admit = function admitWithLanSplit(request) {
+			const admission = originalAdmit.call(connection, request);
+			if (admission === undefined || admission === null || "rejection" in admission) {
+				return admission;
+			}
+			if (!isLoopbackRequest(request)) {
+				return { ...admission, peer: sharedLanPeer };
+			}
 			return admission;
-		}
-		if (admission.peer !== undefined && admission.peer !== null
-			&& admission.peer.principal !== undefined && admission.peer.principal !== null
-			&& admission.peer.principal.kind === "lan") {
-			// 每个 WebSocket 连接独占一个 lan Peer: 连接关闭时释放, 不留泄漏
-			const connectionPeer = connection.createPeer({
-				principal: { kind: "lan" },
-				interactions: "answer",
-			});
-			return { peer: connectionPeer, release: () => connectionPeer.dispose() };
-		}
-		return admission;
-	};
+		};
+	}
+	const originalAdmitConnection = typeof connection.admitConnection === "function" ? connection.admitConnection : undefined;
+	if (originalAdmitConnection !== undefined) {
+		connection.admitConnection = function admitConnectionWithLanSplit(request) {
+			const admission = originalAdmitConnection.call(connection, request);
+			if (admission === undefined || admission === null || "rejection" in admission) {
+				return admission;
+			}
+			if (admission.peer !== undefined && admission.peer !== null
+				&& admission.peer.principal !== undefined && admission.peer.principal !== null
+				&& admission.peer.principal.kind === "lan") {
+				// 每个 WebSocket 连接独占一个 lan Peer: 连接关闭时释放, 不留泄漏
+				const connectionPeer = connection.createPeer({
+					principal: { kind: "lan" },
+					interactions: "answer",
+				});
+				return { peer: connectionPeer, release: () => connectionPeer.dispose() };
+			}
+			return admission;
+		};
+	}
 
 	const disposePolicy = remoteAccess.registerPolicy("lan", createLanPolicy(scopeContext));
 	invalidateLanAccess = () => {
@@ -447,8 +470,9 @@ function installLanPeerSplit(scopeContext) {
 		}
 	};
 	scopeContext.effect(() => () => {
-		connection.admit = originalAdmit;
-		connection.admitConnection = originalAdmitConnection;
+		if (originalAuthenticate !== undefined) authentication.authenticate = originalAuthenticate;
+		if (originalAdmit !== undefined) connection.admit = originalAdmit;
+		if (originalAdmitConnection !== undefined) connection.admitConnection = originalAdmitConnection;
 		disposePolicy();
 		try {
 			void sharedLanPeer.dispose();
@@ -727,26 +751,54 @@ function collectNetworkAccess(scopeContext) {
 	} catch {
 		// 网卡信息读取失败只影响展示
 	}
-	let launchToken = "";
-	try {
-		const connection = scopeContext.get("connection");
-		if (connection !== undefined && connection !== null && connection.browserAuth !== undefined
-			&& connection.browserAuth !== null && typeof connection.browserAuth.launchToken === "string") {
-			launchToken = connection.browserAuth.launchToken;
-		}
-	} catch {
-		// 取不到 token 时退回裸地址
-	}
 	const urls = [];
 	for (const address of addresses) {
 		const origin = protocol + "//" + address + (port === "" ? "" : ":" + port);
 		urls.push({
 			address,
 			origin,
-			url: launchToken === "" ? origin + "/" : origin + "/?token=" + encodeURIComponent(launchToken),
+			url: authenticatedUrlForOrigin(scopeContext, origin),
 		});
 	}
-	return { lanMode, bindHost, protocol, port, tokenIncluded: launchToken !== "", addresses, urls };
+	const tokenIncluded = urls.some((item) => /[?&]token=/.test(item.url));
+	return { lanMode, bindHost, protocol, port, tokenIncluded, addresses, urls };
+}
+
+/**
+ * 生成带认证 token 的入口 URL:
+ *   1) dsh 0.4.x: 触发官方 webserver/entry-url 事件, 由 dsh-host-authentication-token 生成带 ?token= 的 URL
+ *      (0.4.x 的 connection 上已无 browserAuth 字段);
+ *   2) 旧版 dsh: 回退 connection.browserAuth.launchToken;
+ *   3) 都拿不到则返回裸地址 (认证关闭时可用)。
+ */
+function authenticatedUrlForOrigin(scopeContext, origin) {
+	try {
+		const webServer = scopeContext.get("webServer");
+		if (scopeContext !== undefined && scopeContext !== null && typeof scopeContext.emit === "function"
+			&& webServer !== undefined && webServer !== null) {
+			const entries = [];
+			scopeContext.emit(webServer, "webserver/entry-url", origin + "/", entries);
+			for (const entry of entries) {
+				if (entry !== null && typeof entry === "object" && typeof entry.url === "string"
+					&& /[?&]token=/.test(entry.url)) {
+					return entry.url;
+				}
+			}
+		}
+	} catch {
+		// 事件不可用则回退旧字段
+	}
+	try {
+		const connection = scopeContext.get("connection");
+		if (connection !== undefined && connection !== null && connection.browserAuth !== undefined
+			&& connection.browserAuth !== null && typeof connection.browserAuth.launchToken === "string"
+			&& connection.browserAuth.launchToken !== "") {
+			return origin + "/?token=" + encodeURIComponent(connection.browserAuth.launchToken);
+		}
+	} catch {
+		// 取不到 token 时退回裸地址
+	}
+	return origin + "/";
 }
 
 /** 注册管理路由(列表 / 切换), 仅本机回环 + 自定义头可调用。 */

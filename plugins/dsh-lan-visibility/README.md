@@ -37,7 +37,7 @@ DSH Web 是单用户、无账号体系的 WebUI:本机浏览器与局域网设�
    - **仅局域网模式(`dsh_host=0.0.0.0`)下才显示行标签**;非局域网模式(127.0.0.1)不注入任何标签,保持不使用局域网功能的人的会话列表观感不变。
 4. **局域网地址(复制一键打开链接)**:设置页顶部自动检测本机网卡 IPv4 地址,生成 `http://<局域网IP>:<端口>/?token=<访问凭据>` 链接(带「复制链接」按钮),直接发给手机/另一台电脑打开即可——链接自带 30 天访问凭据,不需要对方手动输入 token。
    - 仅当服务处于局域网模式(`dsh_host=0.0.0.0`)时显示链接;若服务只绑定本机(127.0.0.1),卡片会提示「请在启动器里打开局域网模式并重启服务」。
-   - 链接由宿主端路由 `GET /__dsh/lan-visibility/network` 生成(读取 webServer 的绑定地址/端口 + 网卡 IP + connection 的 launch token)。
+   - 链接由宿主端路由 `GET /__dsh/lan-visibility/network` 生成(读取 webServer 的绑定地址/端口 + 网卡 IP, 并触发 `webserver/entry-url` 事件由 `dsh-host-authentication-token` 返回带 token 的认证地址; 旧版回退 connection.browserAuth.launchToken)。
 5. 勾选 = 共享给局域网;取消勾选 = 仅本机。设置即时生效(无需重启)。
 6. 未做任何勾选时,局域网设备打开界面看不到任何工作区/对话——这是默认行为。
 
@@ -55,9 +55,9 @@ DSH Web 是单用户、无账号体系的 WebUI:本机浏览器与局域网设�
 
 ## 机制(维护必读)
 
-- **连接层分流**:运行时包装 `connection.admit` / `connection.admitConnection`,
-  非回环来源的连接一律以 `principal.kind='lan'` 的 Peer 接入;回环来源保持官方 owner 行为。
-  每个 WebSocket 连接独占一个 lan Peer,连接关闭即释放。
+- **连接层分流**:运行时包装 `connection.authentication.authenticate`(dsh 0.4.x WebServer 授权入口),
+  非回环来源的连接一律以 `principal.kind='lan'` 的共享 Peer 接入;回环来源保持官方 owner 行为。
+  旧版 `connection.admit` / `connection.admitConnection` 仅在存在时兼容包装;插件卸载时恢复原方法并释放共享 lan Peer。
 - **访问策略**:通过 `@deepseek-ai/dsh-api-remote-access` 注册 `lan` 策略:
   - `global` 资源只放行 `session/list`、`session/search`、`session/modelCatalog`、`workspace/follow`;
   - 已共享的工作区放行 `workspace` 命名空间全部动作;

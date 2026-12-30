@@ -85,6 +85,32 @@ function readJsonBody(req) {
 	});
 }
 
+/**
+ * 读取运行中会话的实时标题 (dsh 0.4.x+)。
+ * 旧实现调用的 ctx.sessions.list.getSnapshot() 已不存在, 改为
+ * sessions.get(sessionId) + sessionProjections.getProjections(session, ["title"])。
+ */
+function liveSessionTitleOf(ctx, sessionId) {
+	try {
+		const sessionsService = ctx && (ctx.sessions || (typeof ctx.get === "function" ? ctx.get("sessions") : undefined));
+		const session = sessionsService && typeof sessionsService.get === "function" ? sessionsService.get(sessionId) : undefined;
+		if (session === undefined || session === null) return "";
+		const projections = ctx.sessionProjections || (typeof ctx.get === "function" ? ctx.get("sessionProjections") : undefined);
+		if (projections !== undefined && projections !== null) {
+			const readProjections = typeof projections.getProjections === "function" ? projections.getProjections
+				: (typeof projections.snapshot === "function" ? projections.snapshot : undefined);
+			if (readProjections !== undefined) {
+				const snapshot = readProjections.call(projections, session, ["title"]);
+				const title = snapshot && snapshot.values ? snapshot.values.title : undefined;
+				if (typeof title === "string" && title.trim() !== "") return title.trim();
+			}
+		}
+		if (typeof session.displayTitle === "string" && session.displayTitle.trim() !== "") return session.displayTitle.trim();
+		if (typeof session.title === "string" && session.title.trim() !== "") return session.title.trim();
+	} catch { /* 读取失败按无实时标题处理 */ }
+	return "";
+}
+
 /** 尽力读取会话标题 (来自投影缓存 session_projcache.json), 读不到返回 null。 */
 /** 如果 sessionId 带 "session-" 前缀则去掉, 确保拿到纯 UUID */
 function normalizeSessionId(sessionId) {
@@ -177,9 +203,7 @@ async function listArchived(ctx) {
 		}
 		let liveDisplayTitle = null;
 		try {
-		    const sessionsSvc = ctx.sessions;
-		    const snap = sessionsSvc && sessionsSvc.list && typeof sessionsSvc.list.getSnapshot === "function" ? sessionsSvc.list.getSnapshot() : null;
-		    liveDisplayTitle = snap && snap.byId && snap.byId[id] && snap.byId[id].displayTitle || null;
+		    liveDisplayTitle = liveSessionTitleOf(ctx, id) || null;
 		} catch {}
 		sessions.push({
 			id,

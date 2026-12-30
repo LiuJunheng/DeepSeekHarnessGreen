@@ -307,23 +307,40 @@ async function readSessionTitle(sessionId) {
 }
 
 /**
+ * 读取运行中会话的实时标题 (dsh 0.4.x+)。
+ * 旧实现调用的 ctx.sessions.list.getSnapshot() 已不存在, 改为
+ * sessions.get(sessionId) + sessionProjections.getProjections(session, ["title"])。
+ */
+function liveSessionTitleOf(ctx, sessionId) {
+    try {
+        const sessionsService = ctx && (ctx.sessions || (typeof ctx.get === 'function' ? ctx.get('sessions') : undefined));
+        const session = sessionsService && typeof sessionsService.get === 'function' ? sessionsService.get(sessionId) : undefined;
+        if (session === undefined || session === null) return '';
+        const projections = ctx.sessionProjections || (typeof ctx.get === 'function' ? ctx.get('sessionProjections') : undefined);
+        if (projections !== undefined && projections !== null) {
+            const readProjections = typeof projections.getProjections === 'function' ? projections.getProjections
+                : (typeof projections.snapshot === 'function' ? projections.snapshot : undefined);
+            if (readProjections !== undefined) {
+                const snapshot = readProjections.call(projections, session, ['title']);
+                const title = snapshot && snapshot.values ? snapshot.values.title : undefined;
+                if (typeof title === 'string' && title.trim() !== '') return title.trim();
+            }
+        }
+        if (typeof session.displayTitle === 'string' && session.displayTitle.trim() !== '') return session.displayTitle.trim();
+        if (typeof session.title === 'string' && session.title.trim() !== '') return session.title.trim();
+    } catch { /* 读取失败按无实时标题处理 */ }
+    return '';
+}
+
+/**
  * 批量给会话分组附加 display_title (带缓存)。
- *   - 实时标题优先 (ctx.sessions.list.getSnapshot) —— 运行中的会话
+ *   - 实时标题优先 (liveSessionTitleOf) —— 运行中的会话
  *   - 磁盘 projcache / session.jsonl —— 历史会话
  *   - 都拿不到 → 用 session_id 缩写 (session-766ef...eb150)
  */
 async function attachSessionTitles(ctx, groups) {
     if (!Array.isArray(groups)) return groups;
     const titleCache = new Map();  // session_id → title
-
-    // 批量先拿实时标题 (最快)
-    let liveSnap = null;
-    try {
-        const liveSvc = ctx.sessions;
-        if (liveSvc && liveSvc.list && typeof liveSvc.list.getSnapshot === 'function') {
-            liveSnap = liveSvc.list.getSnapshot();
-        }
-    } catch { liveSnap = null; }
 
     for (const g of groups) {
         const sid = g.session_id;
@@ -332,10 +349,7 @@ async function attachSessionTitles(ctx, groups) {
             continue;
         }
         // 实时标题优先
-        let title = null;
-        if (liveSnap && liveSnap.byId && liveSnap.byId[sid]) {
-            title = liveSnap.byId[sid].displayTitle || null;
-        }
+        let title = liveSessionTitleOf(ctx, sid) || null;
         // 缓存/磁盘查
         if (!title) {
             if (titleCache.has(sid)) {
